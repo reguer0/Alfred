@@ -1,0 +1,1205 @@
+Alfred — Especificación completa
+1. Concepto de Alfred
+
+Alfred es un asistente personal de gestión del tiempo y productividad.
+
+No queremos crear simplemente un Todo List.
+
+La idea es que Alfred sepa:
+
+Qué tienes que hacer.
+Qué reuniones tienes.
+Cuánto tiempo estimas que tardarás.
+Cuándo deberías hacerlo.
+Qué tienes atrasado.
+Qué estás haciendo ahora.
+Qué viene después.
+Qué tareas siguen sin completar.
+Si vas retrasado respecto a tu planificación.
+Cómo reorganizar tu día cuando algo se retrasa.
+
+El sistema tendrá dos interfaces principales:
+
+Telegram
+
+Será la interfaz rápida y conversacional.
+
+Podrás decir:
+
+"Añade estudiar mañana a las 18 durante una hora."
+
+"Ponme una reunión mañana a las 12 durante una hora y avísame 10 minutos antes."
+
+"He terminado el informe."
+
+"Mueve el gimnasio a las 19."
+
+"Cancela la reunión de mañana."
+
+"¿Qué tengo ahora?"
+
+Dashboard
+
+Será el centro de control visual.
+
+Permitirá:
+
+Ver tareas.
+Ver reuniones.
+Ver calendario.
+Ver timeline.
+Crear tareas.
+Crear reuniones.
+Editar.
+Mover.
+Posponer.
+Completar.
+Cancelar.
+Reprogramar.
+Ver estadísticas.
+Configurar notificaciones.
+
+La regla fundamental será:
+
+Telegram y Dashboard son dos interfaces del mismo Alfred.
+
+No habrá una versión de las tareas en Telegram y otra en la web.
+
+2. Arquitectura general
+
+La arquitectura sería:
+
+                       USUARIO
+                          │
+              ┌───────────┴───────────┐
+              │                       │
+              ▼                       ▼
+          TELEGRAM                DASHBOARD
+              │                       │
+              └───────────┬───────────┘
+                          │
+                          ▼
+                    ALFRED API
+                          │
+                 ┌────────┴────────┐
+                 │                 │
+                 ▼                 ▼
+          Lógica de negocio    IA / Parser
+                 │                 │
+                 └────────┬────────┘
+                          │
+                          ▼
+                    SUPABASE
+                   PostgreSQL
+                          │
+             ┌────────────┴────────────┐
+             │                         │
+             ▼                         ▼
+       DASHBOARD                 TRIGGER.DEV
+                                       │
+                                       ▼
+                                  TELEGRAM
+
+La BBDD es la fuente única de verdad.
+
+3. Stack técnico recomendado
+
+Después de todo lo que hemos definido, yo utilizaría:
+
+Parte	Tecnología
+Frontend	Next.js
+Lenguaje	TypeScript
+UI	Tailwind CSS
+Componentes	shadcn/ui
+Backend/API	Next.js + Route Handlers / Server Actions
+Base de datos	Supabase PostgreSQL
+Auth	Supabase Auth
+Scheduler	Trigger.dev
+Telegram	Telegram Bot API
+IA	OpenAI API
+Hosting	Vercel
+PWA	Next.js PWA
+WhatsApp	Posteriormente, WhatsApp Business Cloud API
+
+No empezaría con microservicios.
+
+Todo puede vivir inicialmente en un único proyecto Next.js, con Supabase y Trigger.dev como servicios externos.
+
+4. ¿Por qué este stack?
+Next.js + TypeScript
+
+Te permite tener:
+
+Dashboard.
+API.
+autenticación.
+backend.
+frontend.
+PWA.
+
+en un mismo proyecto.
+
+TypeScript además nos ayuda muchísimo cuando tenemos objetos como:
+
+Task
+Event
+Notification
+Schedule
+User
+
+porque evitamos errores entre frontend y backend.
+
+5. Supabase
+
+Supabase será principalmente:
+
+PostgreSQL
+
+La base de datos principal.
+
+Auth
+
+Usuarios y sesiones.
+
+Realtime
+
+Puede servir para que el Dashboard se actualice automáticamente.
+
+Por ejemplo:
+
+Telegram
+   ↓
+Completar tarea
+   ↓
+Supabase
+   ↓
+Realtime
+   ↓
+Dashboard
+   ↓
+La tarea desaparece de pendientes
+
+No tienes que refrescar la página.
+
+6. Trigger.dev
+
+Esta pieza es muy importante.
+
+No utilizaría un simple cron casero.
+
+Trigger.dev se encargará de:
+
+Recordatorios.
+Daily Briefing.
+Evening Review.
+Comprobación de tareas atrasadas.
+Jobs programados.
+Replanificaciones.
+
+Por ejemplo:
+
+Reunión
+12:00
+
+
+Recordatorio
+11:50
+
+Cuando se crea la reunión:
+
+Crear reunión
+       ↓
+Guardar en Supabase
+       ↓
+Crear job Trigger.dev
+       ↓
+Esperar hasta 11:50
+       ↓
+Enviar Telegram
+7. Telegram
+
+Telegram será la primera plataforma de comunicación.
+
+No solamente para recibir mensajes.
+
+Será una interfaz completa de Alfred.
+
+Podrás:
+
+Crear
+
+"Añade estudiar mañana a las 18 durante una hora."
+
+Consultar
+
+"¿Qué tengo hoy?"
+
+Consultar el estado
+
+"¿Qué debería estar haciendo?"
+
+Completar
+
+"He terminado el informe."
+
+Mover
+
+"Mueve el gimnasio a las 19."
+
+Posponer
+
+"Pospón el informe 30 minutos."
+
+Cancelar
+
+"Cancela la reunión con Carlos."
+
+8. Dashboard
+
+El Dashboard será visual.
+
+La pantalla principal debería ser algo parecido a:
+
+┌─────────────────────────────────────────────┐
+│ ALFRED                         Viernes 21   │
+├──────────┬──────────────────────────────────┤
+│          │                                  │
+│ Hoy      │  09:00  Preparar informe        │
+│          │         ███████████             │
+│ Calendario│                                  │
+│          │  11:00  Reunión Juan            │
+│ Tareas   │         ███████                 │
+│          │                                  │
+│ Estadística│ 12:00  Comida                 │
+│          │         █████                   │
+│          │                                  │
+│          │ 14:00  Proyecto                 │
+│          │        █████████████             │
+│          │                                  │
+└──────────┴──────────────────────────────────┘
+9. Vista "Hoy"
+
+Esta será probablemente la pantalla más importante.
+
+Mostraría:
+
+Hora actual.
+Tarea actual.
+Próxima tarea.
+Reuniones.
+Tareas atrasadas.
+Tiempo estimado.
+Tiempo libre.
+Estado general del día.
+
+Por ejemplo:
+
+AHORA
+
+
+Preparar informe
+14:00 → 15:30
+
+
+████████████░░░
+
+
+35 minutos restantes
+
+
+[✓ Completar]
+[⏸ Pausar]
+
+
+DESPUÉS
+
+
+15:30 — Email
+16:00 — Gimnasio
+17:00 — Comprar comida
+10. Tareas y eventos
+
+Aquí hay una distinción importante.
+
+Task
+
+Algo que debes hacer.
+
+Ejemplo:
+
+Preparar informe
+Duración: 2h
+Deadline: 18:00
+Event
+
+Algo que ocurre a una hora.
+
+Ejemplo:
+
+Reunión con Juan
+12:00 → 13:00
+
+Las tareas pueden ser más flexibles.
+
+Las reuniones normalmente serán elementos fijos.
+
+11. Crear tareas desde Dashboard
+
+Botón:
+
++ Añadir
+
+Puedes elegir:
+
+Tarea
+Reunión
+Evento
+
+También podemos permitir lenguaje natural.
+
+Por ejemplo:
+
+"Preparar informe mañana durante dos horas antes de las 17."
+
+La IA extraería:
+
+{
+  "type": "task",
+  "title": "Preparar informe",
+  "date": "tomorrow",
+  "estimated_minutes": 120,
+  "deadline": "17:00"
+}
+
+Después el backend valida los datos.
+
+12. Crear desde Telegram
+
+Exactamente el mismo resultado.
+
+Usuario:
+
+"Ponme reunión con Carlos mañana a las 12 durante una hora y avísame 10 minutos antes."
+
+Telegram:
+
+Telegram
+   ↓
+Webhook
+   ↓
+Alfred API
+   ↓
+OpenAI / parser
+   ↓
+JSON estructurado
+   ↓
+Validación
+   ↓
+Supabase
+   ↓
+Trigger.dev
+
+Respuesta:
+
+✅ Reunión con Carlos creada.
+
+Mañana 12:00–13:00.
+
+🔔 Recordatorio: 11:50.
+
+Y el Dashboard inmediatamente muestra la reunión.
+
+13. Completar tareas
+
+Esta función debe existir en ambos sitios.
+
+Telegram
+
+"He terminado el informe."
+
+Dashboard
+
+Botón:
+
+✅ Completar
+
+La BBDD cambia:
+
+status = COMPLETED
+completed_at = ahora
+
+Además:
+
+se cancelan recordatorios futuros;
+desaparece de pendientes;
+aparece en estadísticas;
+se registra en historial.
+14. Cancelar tareas
+
+También debe existir:
+
+❌ Cancelar
+
+Ejemplo:
+
+"Al final no tengo que hacer el informe."
+
+El estado pasa a:
+
+CANCELLED
+
+Pero no se elimina de la BBDD.
+
+Esto es importante para estadísticas e historial.
+
+15. Eliminar
+
+Eliminar será diferente de cancelar.
+
+Cancelar
+
+Ya no tengo que hacer esto.
+
+Eliminar
+
+Quiero borrar completamente este registro.
+
+Yo dejaría eliminar como una acción secundaria, posiblemente con confirmación.
+
+16. Posponer
+
+Muy importante.
+
+Ejemplo:
+
+"Pospone el gimnasio 30 minutos."
+
+Alfred puede mover:
+
+16:00 → 16:30
+
+y actualizar todo lo necesario.
+
+También:
+
+"Hazlo mañana."
+
+o:
+
+"Pásalo a las 19."
+
+17. Mover
+
+Desde Dashboard:
+
+drag & drop
+
+Por ejemplo:
+
+14:00
+Preparar informe
+
+lo arrastras a:
+
+16:00
+Preparar informe
+
+Backend:
+
+UPDATE task
+SET scheduled_start = 16:00
+
+Después:
+
+Cancelar jobs anteriores
+        ↓
+Crear nuevos jobs
+        ↓
+Actualizar recordatorios
+18. Reprogramar
+
+Mover manualmente una tarea es una cosa.
+
+Otra es:
+
+"Reorganiza mi tarde."
+
+Ahí entra el motor de planificación.
+
+Alfred analiza:
+
+tareas pendientes;
+duración;
+deadlines;
+reuniones;
+prioridades;
+tiempo disponible;
+tareas atrasadas.
+
+Y propone una nueva agenda.
+
+19. Tareas atrasadas
+
+Una tarea puede estar:
+
+status = PENDING
+
+pero estar atrasada si:
+
+deadline < now
+
+Por ejemplo:
+
+Preparar informe
+Deadline: ayer
+Status: pendiente
+
+Dashboard:
+
+🔴 Atrasada desde ayer
+
+Telegram:
+
+🔴 Tienes una tarea atrasada:
+
+Preparar informe
+
+¿Quieres hacerla ahora, moverla o cancelarla?
+
+20. Daily Briefing
+
+Cada usuario tendrá una configuración:
+
+Daily Briefing
+Activo: Sí
+Hora: 08:30
+Zona horaria: Europe/Madrid
+
+A las 08:30 Alfred consulta:
+
+Todas las tareas
+WHERE status != COMPLETED
+AND status != CANCELLED
+
+y determina cuáles son:
+
+atrasadas;
+de hoy;
+eventos de hoy.
+
+Mensaje:
+
+☀️ Buenos días.
+
+Tienes 6 tareas pendientes.
+
+🔴 ATRASADAS
+
+Preparar informe — 2h
+Comprar regalo — 30m
+
+📅 HOY
+
+Estudiar — 1h
+Declaración — 2h
+
+📅 REUNIONES
+
+12:00 Reunión con Carlos
+
+⏱️ Trabajo estimado: 5h 30m
+
+¿Quieres que organice tu día?
+
+21. Evening Review
+
+Por ejemplo:
+
+21:30
+
+Mensaje:
+
+🌙 Resumen del día
+
+✅ Completadas: 7
+
+🔴 Pendientes: 2
+
+Estudiar
+Comprar regalo
+
+⏱️ Tiempo trabajado: 5h 20m
+
+¿Quieres que coloque las pendientes mañana?
+
+22. Recordatorios
+
+Los recordatorios pueden ser:
+
+Antes de empezar
+
+En 10 minutos tienes Reunión con Carlos.
+
+Tiempo restante
+
+Te quedan 15 minutos para terminar el informe.
+
+Retraso
+
+El informe debería haber terminado hace 20 minutos.
+
+Deadline
+
+⚠️ Tu deadline del informe es en 30 minutos.
+
+23. Replanificación
+
+Esta será una de las funciones más interesantes.
+
+Supongamos:
+
+14:00 Proyecto — 2h
+16:00 Gimnasio — 1h
+17:00 Compra — 30m
+18:00 Estudiar — 1h
+
+Pero el proyecto acaba a las 16:40.
+
+Alfred detecta:
+
++40 minutos de retraso
+
+Puede proponer:
+
+16:40 → 17:10 Compra
+17:10 → 18:10 Gimnasio
+18:10 → 19:10 Estudiar
+
+Y mandar:
+
+🔄 Vas 40 minutos retrasado.
+
+He preparado una nueva planificación.
+
+[Aceptar]
+[Modificar]
+
+24. No mover automáticamente cosas importantes
+
+Alfred debe ser inteligente con esto.
+
+No debería mover una reunión sin preguntar.
+
+Por ejemplo:
+
+Ya tienes una reunión a las 16:00.
+
+Si una tarea necesita ocupar ese horario:
+
+⚠️ Hay un conflicto con una reunión a las 16:00.
+
+Y propone alternativas.
+
+25. Sincronización completa
+
+Este es uno de los puntos más importantes del proyecto.
+
+Telegram → Dashboard
+Usuario
+ ↓
+Telegram
+ ↓
+Alfred API
+ ↓
+Supabase
+ ↓
+Realtime
+ ↓
+Dashboard
+Dashboard → Telegram
+Usuario
+ ↓
+Dashboard
+ ↓
+Alfred API
+ ↓
+Supabase
+ ↓
+Trigger.dev
+ ↓
+Telegram
+
+Ejemplo:
+
+El usuario completa una tarea desde Telegram.
+
+Telegram:
+"He terminado el informe."
+        ↓
+Supabase:
+status = COMPLETED
+        ↓
+Dashboard:
+Informe desaparece de pendientes
+
+Si la completa desde el Dashboard:
+
+Dashboard:
+[✓ Completar]
+        ↓
+Supabase:
+status = COMPLETED
+        ↓
+Telegram:
+la tarea ya no aparece como pendiente
+26. Base de datos
+
+Empezaría con estas tablas.
+
+users
+id
+email
+created_at
+user_settings
+user_id
+timezone
+daily_briefing_enabled
+daily_briefing_time
+evening_review_enabled
+evening_review_time
+tasks
+id
+user_id
+title
+description
+status
+estimated_minutes
+scheduled_start
+scheduled_end
+deadline
+priority
+created_at
+completed_at
+cancelled_at
+events
+id
+user_id
+title
+description
+start_at
+end_at
+location
+status
+created_at
+notifications
+id
+user_id
+task_id
+event_id
+type
+scheduled_at
+sent_at
+status
+channel
+activity_log
+id
+user_id
+task_id
+event_id
+action
+metadata
+created_at
+27. Activity Log
+
+Esto es importante para poder saber qué ha pasado.
+
+Ejemplo:
+
+10:00  TASK_CREATED
+13:30  TASK_SCHEDULED
+14:00  TASK_STARTED
+15:30  TASK_OVERDUE
+15:45  TASK_POSTPONED
+16:15  TASK_COMPLETED
+
+Esto también permitirá posteriormente analizar tu comportamiento.
+
+28. Inteligencia artificial
+
+La IA no debería tener acceso libre a la BBDD.
+
+La arquitectura correcta sería:
+
+Usuario
+ ↓
+Mensaje
+ ↓
+IA
+ ↓
+Intención estructurada
+ ↓
+Backend
+ ↓
+Validación
+ ↓
+BBDD
+
+Ejemplo:
+
+Usuario:
+
+"Ponme estudiar mañana a las 18 una hora."
+
+IA:
+
+{
+  "action": "create_task",
+  "title": "Estudiar",
+  "scheduled_start": "2026-08-22T18:00",
+  "estimated_minutes": 60
+}
+
+El backend valida.
+
+Después ejecuta.
+
+Esto es mucho más seguro que permitir que la IA genere directamente SQL.
+
+29. IA para planificación
+
+Más adelante:
+
+"Organízame mañana."
+
+El backend proporciona a la IA:
+
+Tareas:
+- Informe — 2h — deadline 17:00
+- Estudiar — 1h
+- Comprar — 30m
+
+
+Eventos:
+- Reunión — 12:00–13:00
+
+La IA propone:
+
+09:00 Informe
+11:00 Buffer
+12:00 Reunión
+13:00 Comida
+14:00 Estudiar
+15:00 Comprar
+
+Pero el motor/backend comprueba que la propuesta sea válida.
+
+30. Estadísticas
+
+Con el tiempo podremos calcular:
+
+tareas completadas;
+tareas canceladas;
+tareas atrasadas;
+tiempo estimado;
+tiempo real;
+desviación;
+horas trabajadas;
+horas libres;
+productividad semanal;
+precisión de estimaciones.
+
+Por ejemplo:
+
+"Sueles estimar informes en 60 minutos, pero normalmente tardas 85."
+
+Y Alfred puede sugerir:
+
+"¿Quieres que reserve 85 minutos?"
+
+31. PWA
+
+No empezaría desarrollando una aplicación nativa.
+
+Haría el Dashboard como:
+
+Next.js + PWA
+
+Así podrás:
+
+abrirlo desde móvil;
+instalarlo en el teléfono;
+utilizarlo desde ordenador;
+tener una experiencia cercana a una aplicación.
+
+Posteriormente, si realmente hace falta, se puede desarrollar una app nativa.
+
+32. WhatsApp
+
+No lo metería en el MVP.
+
+Primero:
+
+Telegram
+
+porque para un proyecto personal es mucho más sencillo de integrar.
+
+Después podemos añadir:
+
+WhatsApp Business / Cloud API
+
+La arquitectura ya estaría preparada:
+
+Telegram
+     \
+      \
+       → Alfred API
+      /
+WhatsApp
+
+Los dos serían simplemente canales diferentes.
+
+33. MVP recomendado
+
+Yo dividiría el desarrollo así.
+
+MVP 1 — Núcleo
+
+Primero construiría:
+
+Auth.
+Supabase.
+Tasks.
+Events.
+Dashboard.
+Crear tarea.
+Crear evento.
+Editar.
+Completar.
+Cancelar.
+Mover.
+Posponer.
+Timeline.
+
+Después:
+
+Telegram Bot.
+Crear tareas desde Telegram.
+Consultar tareas.
+Completar desde Telegram.
+Cancelar desde Telegram.
+Mover/posponer desde Telegram.
+
+Después:
+
+Trigger.dev.
+Recordatorios.
+Daily Briefing.
+
+Con esto ya tendrías un Alfred funcional.
+
+34. MVP 2
+
+Añadiría:
+
+Drag & drop avanzado.
+Detección de retrasos.
+Evening Review.
+Replanificación.
+Estadísticas.
+Tareas recurrentes.
+Mejor gestión de eventos.
+Integración con Google Calendar.
+35. MVP 3
+
+Finalmente:
+
+IA avanzada.
+Planificación automática.
+Aprendizaje de tiempos.
+WhatsApp.
+Outlook.
+Automatizaciones.
+Contexto.
+Hábitos.
+36. Ejemplo de un día completo
+08:30
+
+Telegram:
+
+☀️ Buenos días.
+
+Tienes 5 tareas pendientes.
+
+🔴 2 atrasadas.
+
+📅 2 reuniones.
+
+⏱️ 5h 30m de trabajo estimado.
+
+¿Quieres que organice tu día?
+
+09:00
+
+Dashboard:
+
+09:00 ┃ Informe
+11:00 ┃ Reunión
+12:00 ┃ Comida
+13:00 ┃ Proyecto
+16:00 ┃ Gimnasio
+10:30
+
+Telegram:
+
+¿Qué tengo ahora?
+
+Alfred:
+
+Ahora estás con el informe.
+
+Deberías terminar a las 11:00.
+
+Después tienes reunión a las 11:30.
+
+11:00
+
+El informe sigue pendiente.
+
+Alfred:
+
+🟡 El informe debería haber terminado.
+
+¿Quieres 30 minutos más?
+
+Usuario:
+
+Sí.
+
+Alfred:
+
+🔄 He añadido 30 minutos y reajustado las siguientes tareas.
+
+11:30
+
+Usuario:
+
+He terminado el informe.
+
+La BBDD cambia:
+
+status = COMPLETED
+
+El Dashboard se actualiza.
+
+15:00
+
+El usuario mueve "Gimnasio" de 16:00 a 18:00 desde el Dashboard.
+
+Alfred actualiza:
+
+scheduled_start = 18:00
+
+y el scheduler cambia el recordatorio.
+
+17:50
+
+Telegram:
+
+🏋️ En 10 minutos: Gimnasio.
+
+18:00–19:00.
+
+[✅ Completado] [⏰ Posponer]
+
+21:30
+
+Telegram:
+
+🌙 Resumen del día.
+
+✅ Completadas: 6
+
+🔴 Pendientes: 2
+
+⏱️ Tiempo trabajado: 5h 40m.
+
+Las tareas pendientes pasan a mañana.
+
+¿Quieres que las reorganice?
+
+37. La filosofía del producto
+
+Alfred tendría cinco grandes componentes:
+
+                  ALFRED
+                     │
+       ┌─────────────┼──────────────┐
+       │             │              │
+       ▼             ▼              ▼
+   TELEGRAM      DASHBOARD       DATABASE
+       │             │              │
+       └─────────────┼──────────────┘
+                     │
+                     ▼
+                  SCHEDULER
+                     │
+                     ▼
+                    IA
+
+Pero conceptualmente:
+
+Telegram
+
+Hablar con Alfred.
+
+Dashboard
+
+Ver y controlar todo.
+
+Supabase
+
+La memoria de Alfred.
+
+Trigger.dev
+
+El reloj de Alfred.
+
+IA
+
+El cerebro para interpretar y ayudar a planificar.
+
+Backend
+
+Las reglas y la lógica que mantienen todo bajo control.
+
+38. La característica más importante
+
+La clave del producto no es que puedas crear tareas.
+
+Hay cientos de aplicaciones que hacen eso.
+
+La diferencia de Alfred debería ser:
+
+"Yo te digo qué tengo que hacer y tú te encargas de ayudarme a gestionar cuándo y cómo hacerlo."
+
+Por eso el ciclo fundamental es:
+
+CREAR
+  ↓
+PLANIFICAR
+  ↓
+RECORDAR
+  ↓
+MONITORIZAR
+  ↓
+DETECTAR RETRASO
+  ↓
+REORGANIZAR
+  ↓
+COMPLETAR / CANCELAR
+  ↓
+APRENDER
+  ↓
+MEJORAR LA SIGUIENTE PLANIFICACIÓN
+
+Y todo esto debe funcionar indistintamente desde Telegram o el Dashboard.

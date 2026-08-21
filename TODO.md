@@ -1,0 +1,99 @@
+# Alfred — Tareas pendientes
+
+Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo que falta.
+
+## ✅ Hecho — Estructura base
+
+- [x] Scaffold Next.js 16 + TypeScript + Tailwind v4 + shadcn/ui
+- [x] Tipos de dominio (`lib/types`) y tipos `Database`
+- [x] Clientes Supabase: browser / server / admin
+- [x] Migración SQL inicial: tablas, RLS, índices, trigger de settings
+- [x] Shell del dashboard: sidebar + páginas stub (Hoy, Calendario, Tareas, Estadísticas, Configuración)
+- [x] Stubs API: `/api/health`, `/api/webhooks/telegram`
+- [x] `.env.example` y documentación (READMEs)
+
+---
+
+## MVP 1 — Núcleo
+
+### Infraestructura
+- [ ] Crear proyecto Supabase (o entorno local con `supabase init` + `start`)
+- [ ] Aplicar migración `00001_initial_schema.sql`
+- [ ] Rellenar `.env.local` con credenciales reales
+- [ ] Instalar y configurar Zod para validación de inputs
+
+### Auth (guia.txt §5)
+- [ ] `proxy.ts` (antes middleware) para refresco de sesión Supabase
+- [ ] Página de login (email + contraseña o magic link)
+- [ ] Callback de auth y logout
+- [ ] Proteger rutas del dashboard (redirigir a login si no hay sesión)
+- [ ] Vincular `chat_id` de Telegram al usuario autenticado
+
+### Lógica de negocio
+- [ ] Servicios/repositorios de tasks y events (`lib/tasks`, `lib/events`)
+- [ ] Esquemas Zod: crear/editar tarea, evento, posponer, mover
+- [ ] Registro automático en `activity_log` en cada acción (§27)
+
+### API REST (Route Handlers)
+- [ ] CRUD completo de `tasks` (GET/POST/PATCH/DELETE)
+- [ ] CRUD completo de `events`
+- [ ] Acciones: completar, cancelar (≠ eliminar), posponer, mover (§13–17)
+- [ ] Al completar/cancelar/mover: cancelar notificaciones futuras (§13)
+
+### Dashboard funcional (§8–11)
+- [ ] Vista "Hoy" real: hora actual, tarea actual con progreso, próximas, reuniones, atrasadas, tiempo libre (§9)
+- [ ] Lista de tareas/eventos con filtros por estado
+- [ ] Formulario crear/editar tarea y evento (título, duración, deadline, prioridad, recordatorio)
+- [ ] Botones completar / cancelar / posponer / mover en cada elemento
+- [ ] Calendario semanal con eventos fijos y tareas planificadas
+- [ ] Timeline del día (§8)
+- [ ] Suscripción Supabase Realtime: cambios desde Telegram reflejan sin refrescar (§25)
+
+### Telegram Bot (§7, §12)
+- [ ] Crear bot con @BotFather y registrar webhook
+- [ ] Parser IA con OpenAI: mensaje → intención JSON estructurada (§28)
+- [ ] Validación de la intención en backend antes de ejecutar
+- [ ] Intenciones: crear tarea/reunión, consultar ("¿qué tengo hoy?", "¿qué debería estar haciendo?"), completar, mover, posponer, cancelar
+- [ ] Respuestas de confirmación con formato (✅ creado, recordatorio, etc.)
+- [ ] Identificación de usuario por chat_id
+
+### Trigger.dev (§6)
+- [ ] `npx trigger.dev@latest init` y config del proyecto
+- [ ] Job de recordatorios: antes de empezar, tiempo restante, deadline (§22)
+- [ ] Job Daily Briefing según `user_settings` (hora/zona horaria) (§20)
+- [ ] Envío de mensajes vía Telegram Bot API
+- [ ] Recalcular jobs al mover/posponer (cancelar antiguos → crear nuevos) (§17)
+
+### Configuración (§20)
+- [ ] Página de configuración funcional: timezone, Daily Briefing on/off + hora, Evening Review on/off + hora
+
+---
+
+## MVP 2
+
+- [ ] Evening Review diario (resumen completadas/pendientes/tiempo trabajado) (§21)
+- [ ] Detección de retrasos: alertas cuando una tarea supera su fin estimado (§19, §23)
+- [ ] Replanificación: "Reorganiza mi tarde" → propuesta + [Aceptar]/[Modificar], respetando reuniones fijas (§23, §24)
+- [ ] Drag & drop avanzado en calendario con re-agendado de recordatorios
+- [ ] Estadísticas: completadas/canceladas/atrasadas, tiempo estimado vs real, productividad semanal (§30)
+- [ ] Tareas recurrentes
+- [ ] Integración Google Calendar
+- [ ] PWA instalable (manifest + service worker) (§31)
+
+---
+
+## MVP 3
+
+- [ ] Planificación automática con IA: "Organízame mañana" con validación de conflictos en backend (§29)
+- [ ] Aprendizaje de tiempos: sugerir duraciones basadas en historial ("¿Reservo 85 min?") (§30)
+- [ ] WhatsApp Business Cloud API como canal adicional (§32)
+- [ ] Integración Outlook
+- [ ] Automatizaciones, hábitos y contexto
+
+---
+
+## Deuda técnica / transversal
+
+- [ ] Manejo de errores consistente en APIs y UI (estados de carga, vacío, error)
+- [ ] Tests (al menos de servicios de negocio y parser IA)
+- [ ] Deploy en Vercel + webhooks/secretos en producción

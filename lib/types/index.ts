@@ -1,0 +1,98 @@
+export const TASK_STATUSES = ["PENDING", "IN_PROGRESS", "COMPLETED", "CANCELLED"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export const EVENT_STATUSES = ["CONFIRMED", "CANCELLED"] as const;
+export type EventStatus = (typeof EVENT_STATUSES)[number];
+
+export const TASK_PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+
+export const NOTIFICATION_TYPES = [
+  "BEFORE_START",
+  "TIME_REMAINING",
+  "OVERDUE",
+  "DEADLINE",
+  "DAILY_BRIEFING",
+  "EVENING_REVIEW",
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+export const NOTIFICATION_STATUSES = ["SCHEDULED", "SENT", "CANCELLED", "FAILED"] as const;
+export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
+
+export const NOTIFICATION_CHANNELS = ["TELEGRAM", "WHATSAPP", "DASHBOARD"] as const;
+export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
+
+export const ACTIVITY_ACTIONS = [
+  "TASK_CREATED",
+  "TASK_SCHEDULED",
+  "TASK_STARTED",
+  "TASK_COMPLETED",
+  "TASK_CANCELLED",
+  "TASK_POSTPONED",
+  "TASK_MOVED",
+  "TASK_OVERDUE",
+  "EVENT_CREATED",
+  "EVENT_CANCELLED",
+] as const;
+export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
+
+export interface UserSettings {
+  userId: string;
+  timezone: string;
+  dailyBriefingEnabled: boolean;
+  dailyBriefingTime: string;
+  eveningReviewEnabled: boolean;
+  eveningReviewTime: string;
+}
+
+export interface Task {
+  id: string;
+  userId: string;
+  title: string;
+  description: string | null;
+  status: TaskStatus;
+  estimatedMinutes: number | null;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  deadline: string | null;
+  priority: TaskPriority;
+  createdAt: string;
+  completedAt: string | null;
+  cancelledAt: string | null;
+}
+
+export interface Event {
+  id: string;
+  userId: string;
+  title: string;
+  description: string | null;
+  startAt: string;
+  endAt: string;
+  location: string | null;
+  status: EventStatus;
+  reminderMinutes: number | null;
+  createdAt: string;
+}
+
+export interface Notification {
+  id: string;
+  userId: string;
+  taskId: string | null;
+  eventId: string | null;
+  type: NotificationType;
+  scheduledAt: string;
+  sentAt: string | null;
+  status: NotificationStatus;
+  channel: NotificationChannel;
+}
+
+export interface ActivityLogEntry {
+  id: number;
+  userId: string;
+  taskId: string | null;
+  eventId: string | null;
+  action: ActivityAction;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
