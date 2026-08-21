@@ -58,11 +58,11 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 - [x] Identificación de usuario por chat_id (código de vinculación desde Configuración)
 
 ### Trigger.dev (§6)
-- [ ] `npx trigger.dev@latest init` y config del proyecto
-- [ ] Job de recordatorios: antes de empezar, tiempo restante, deadline (§22)
-- [ ] Job Daily Briefing según `user_settings` (hora/zona horaria) (§20)
-- [ ] Envío de mensajes vía Telegram Bot API
-- [ ] Recalcular jobs al mover/posponer (cancelar antiguos → crear nuevos) (§17)
+- [x] `npx trigger.dev@latest init` y config del proyecto (`trigger.config.ts` + tareas v4 listas; falta cuenta/token del usuario — ver `trigger/README.md`)
+- [x] Job de recordatorios: antes de empezar, tiempo restante, deadline (§22)
+- [x] Job Daily Briefing según `user_settings` (hora/zona horaria) (§20)
+- [x] Envío de mensajes vía Telegram Bot API
+- [x] Recalcular jobs al mover/posponer (resuelto por diseño de escaneo: el estado se deriva de la BBDD en cada pasada) (§17)
 
 ### Configuración (§20)
 - [x] Página de configuración funcional: timezone, Daily Briefing on/off + hora, Evening Review on/off + hora
@@ -71,8 +71,8 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 
 ## MVP 2
 
-- [ ] Evening Review diario (resumen completadas/pendientes/tiempo trabajado) (§21)
-- [ ] Detección de retrasos: alertas cuando una tarea supera su fin estimado (§19, §23)
+- [x] Evening Review diario (resumen completadas/pendientes/tiempo trabajado) (§21)
+- [x] Detección de retrasos: alertas cuando una tarea supera su fin estimado (§19, §23)
 - [ ] Replanificación: "Reorganiza mi tarde" → propuesta + [Aceptar]/[Modificar], respetando reuniones fijas (§23, §24)
 - [ ] Drag & drop avanzado en calendario con re-agendado de recordatorios
 - [ ] Estadísticas: completadas/canceladas/atrasadas, tiempo estimado vs real, productividad semanal (§30)

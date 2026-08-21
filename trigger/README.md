@@ -1,33 +1,27 @@
 # Trigger.dev — el reloj de Alfred
 
-Aquí vivirán los jobs programados (guia.txt §6):
+Jobs programados (guia.txt §6, §17, §19–23):
 
-- Recordatorios de tareas y eventos (antes de empezar, tiempo restante, deadline).
-- Daily Briefing (por defecto 08:30 según `user_settings`).
-- Evening Review (por defecto 21:30).
-- Detección de tareas atrasadas.
-- Replanificación.
+- `reminders.ts` — escaneo por minuto: recordatorios (antes de empezar,
+  tiempo restante, deadline) y alertas de retraso. El estado se deriva
+  de la base de datos en cada pasada, por eso mover o posponer no
+  necesita recalcular jobs.
+- `reports.ts` — Daily Briefing (§20) y Evening Review (§21) a la hora
+  configurada por cada usuario en su zona horaria, una vez al día.
 
-## Inicialización (pendiente)
+## Puesta en marcha
 
-El init requiere cuenta en trigger.dev, por eso no está configurado todavía.
-Para activarlo en el MVP 1:
+1. Crea cuenta y proyecto en https://cloud.trigger.dev
+2. Copia el *project ref* en `.env.local` como `TRIGGER_PROJECT_REF`
+3. Copia la DEV secret key como `TRIGGER_SECRET_KEY`
+4. En el dashboard de Trigger.dev, añade las variables de entorno que
+   usan las tareas: `NEXT_PUBLIC_SUPABASE_URL`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`, `OPENAI_API_KEY`.
+5. Desarrollo:
 
 ```bash
-npx trigger.dev@latest init
+npx trigger.dev@latest dev
 ```
 
-Eso creará `trigger.config.ts` y registrará esta carpeta como fuente de jobs.
-Los jobs se definen como archivos TS dentro de `trigger/` (p. ej. `trigger/daily-briefing.ts`).
-
-## Flujo previsto
-
-```
-Crear reunión / tarea
-       ↓
-Guardar en Supabase (+ notificaciones SCHEDULED)
-       ↓
-Job Trigger.dev esperando a la hora programada
-       ↓
-Enviar mensaje por Telegram
-```
+Las tareas se registran en el dashboard y los cron quedan activos al
+desplegar (`npx trigger.dev@latest deploy`).

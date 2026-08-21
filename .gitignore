@@ -17,6 +17,9 @@
 /.next/
 /out/
 
+# trigger.dev local state
+/.trigger/
+
 # production
 /build
 
