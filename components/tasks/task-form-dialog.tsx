@@ -40,14 +40,44 @@ interface TaskFormDialogProps {
 }
 
 export function TaskFormDialog({ open, onOpenChange, task }: TaskFormDialogProps) {
+  function handleClose() {
+    onOpenChange(false);
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) handleClose();
+      }}
+    >
+      {open && (
+        <DialogContent
+          key={task?.id ?? "new"}
+          className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
+        >
+          <DialogHeader>
+            <DialogTitle>{task ? "Editar tarea" : "Nueva tarea"}</DialogTitle>
+          </DialogHeader>
+          <TaskForm task={task} onClose={handleClose} />
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+interface TaskFormProps {
+  task?: Task;
+  onClose: () => void;
+}
+
+function TaskForm({ task, onClose }: TaskFormProps) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  function handleOpenChange(next: boolean) {
-    if (!next) setError(null);
-    onOpenChange(next);
-  }
+  const [startValue, setStartValue] = useState(() =>
+    toDatetimeLocalValue(task?.scheduledStart)
+  );
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,7 +104,7 @@ export function TaskFormDialog({ open, onOpenChange, task }: TaskFormDialogProps
       } else {
         await apiFetch("/api/tasks", { method: "POST", body: JSON.stringify(payload) });
       }
-      onOpenChange(false);
+      onClose();
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Error inesperado");
@@ -84,111 +114,103 @@ export function TaskFormDialog({ open, onOpenChange, task }: TaskFormDialogProps
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{task ? "Editar tarea" : "Nueva tarea"}</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="title">Título</Label>
-            <Input
-              id="title"
-              name="title"
-              defaultValue={task?.title}
-              placeholder="Preparar informe"
-              required
-              maxLength={200}
-            />
-          </div>
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="space-y-2">
+        <Label htmlFor="title">Título</Label>
+        <Input
+          id="title"
+          name="title"
+          defaultValue={task?.title}
+          placeholder="Preparar informe"
+          required
+          maxLength={200}
+        />
+      </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="description">Descripción</Label>
-            <Textarea
-              id="description"
-              name="description"
-              defaultValue={task?.description ?? ""}
-              rows={2}
-            />
-          </div>
+      <div className="space-y-2">
+        <Label htmlFor="description">Descripción</Label>
+        <Textarea
+          id="description"
+          name="description"
+          defaultValue={task?.description ?? ""}
+          rows={2}
+        />
+      </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="estimatedMinutes">Duración estimada (min)</Label>
-              <Input
-                id="estimatedMinutes"
-                name="estimatedMinutes"
-                type="number"
-                min={1}
-                max={1440}
-                defaultValue={task?.estimatedMinutes ?? ""}
-                placeholder="60"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="priority">Prioridad</Label>
-              <Select name="priority" defaultValue={task?.priority ?? "MEDIUM"}>
-                <SelectTrigger id="priority" className="w-full">
-                  <SelectValue placeholder="Prioridad" />
-                </SelectTrigger>
-                <SelectContent>
-                  {PRIORITIES.map(({ value, label }) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="estimatedMinutes">Duración estimada (min)</Label>
+          <Input
+            id="estimatedMinutes"
+            name="estimatedMinutes"
+            type="number"
+            min={1}
+            max={1440}
+            defaultValue={task?.estimatedMinutes ?? ""}
+            placeholder="60"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="priority">Prioridad</Label>
+          <Select name="priority" defaultValue={task?.priority ?? "MEDIUM"}>
+            <SelectTrigger id="priority" className="w-full">
+              <SelectValue placeholder="Prioridad" />
+            </SelectTrigger>
+            <SelectContent>
+              {PRIORITIES.map(({ value, label }) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="scheduledStart">Empieza</Label>
-              <Input
-                id="scheduledStart"
-                name="scheduledStart"
-                type="datetime-local"
-                defaultValue={toDatetimeLocalValue(task?.scheduledStart)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="scheduledEnd">Termina</Label>
-              <Input
-                id="scheduledEnd"
-                name="scheduledEnd"
-                type="datetime-local"
-                defaultValue={toDatetimeLocalValue(task?.scheduledEnd)}
-              />
-            </div>
-          </div>
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="scheduledStart">Empieza</Label>
+          <Input
+            id="scheduledStart"
+            name="scheduledStart"
+            type="datetime-local"
+            value={startValue}
+            onChange={(event) => setStartValue(event.target.value)}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="scheduledEnd">Termina</Label>
+          <Input
+            id="scheduledEnd"
+            name="scheduledEnd"
+            type="datetime-local"
+            min={startValue || undefined}
+            defaultValue={toDatetimeLocalValue(task?.scheduledEnd)}
+          />
+        </div>
+      </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="deadline">Deadline</Label>
-            <Input
-              id="deadline"
-              name="deadline"
-              type="datetime-local"
-              defaultValue={toDatetimeLocalValue(task?.deadline)}
-            />
-          </div>
+      <div className="space-y-2">
+        <Label htmlFor="deadline">Deadline</Label>
+        <Input
+          id="deadline"
+          name="deadline"
+          type="datetime-local"
+          min={startValue || undefined}
+          defaultValue={toDatetimeLocalValue(task?.deadline)}
+        />
+      </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={pending}>
-              {pending ? "Guardando…" : task ? "Guardar cambios" : "Crear tarea"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Cancelar
+        </Button>
+        <Button type="submit" disabled={pending}>
+          {pending ? "Guardando…" : task ? "Guardar cambios" : "Crear tarea"}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

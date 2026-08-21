@@ -26,6 +26,12 @@ export async function signInAction(
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
 
   if (error) {
+    if (error.message.toLowerCase().includes("not confirmed")) {
+      return {
+        error:
+          "Tu email aún no está confirmado. Revisa tu bandeja de entrada y sigue el enlace de verificación.",
+      };
+    }
     return { error: "Email o contraseña incorrectos" };
   }
 
@@ -48,14 +54,17 @@ export async function signUpAction(
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp(parsed.data);
 
-  if (error) {
-    return { error: "No se pudo crear la cuenta" };
-  }
-
-  if (!data.session) {
+  if (data?.user && !data.session) {
     return {
       message: "Cuenta creada. Revisa tu email para confirmarla antes de entrar.",
     };
+  }
+
+  if (error) {
+    if (error.message.toLowerCase().includes("already registered")) {
+      return { error: "Ese email ya está registrado. Inicia sesión." };
+    }
+    return { error: "No se pudo crear la cuenta" };
   }
 
   redirect("/hoy");
