@@ -30,15 +30,15 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 - [ ] Vincular `chat_id` de Telegram al usuario autenticado
 
 ### Lógica de negocio
-- [ ] Servicios/repositorios de tasks y events (`lib/tasks`, `lib/events`)
-- [ ] Esquemas Zod: crear/editar tarea, evento, posponer, mover
-- [ ] Registro automático en `activity_log` en cada acción (§27)
+- [x] Servicios/repositorios de tasks y events (`lib/tasks/service.ts`, `lib/events/service.ts`)
+- [x] Esquemas Zod: crear/editar tarea, evento, posponer, mover
+- [x] Registro automático en `activity_log` en cada acción (§27)
+- [x] Cancelación de notificaciones pendientes al completar/cancelar/mover (§13)
 
 ### API REST (Route Handlers)
-- [ ] CRUD completo de `tasks` (GET/POST/PATCH/DELETE)
-- [ ] CRUD completo de `events`
-- [ ] Acciones: completar, cancelar (≠ eliminar), posponer, mover (§13–17)
-- [ ] Al completar/cancelar/mover: cancelar notificaciones futuras (§13)
+- [x] CRUD completo de `tasks` (GET/POST/PATCH/DELETE + filtros de lista)
+- [x] CRUD completo de `events` (GET/POST/PATCH/DELETE + rango de fechas)
+- [x] Acciones: iniciar, completar, cancelar (≠ eliminar), posponer, mover vía `/actions` (§13–17)
 
 ### Dashboard funcional (§8–11)
 - [ ] Vista "Hoy" real: hora actual, tarea actual con progreso, próximas, reuniones, atrasadas, tiempo libre (§9)

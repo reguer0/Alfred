@@ -1,0 +1,365 @@
+import type { Db } from "@/lib/supabase/types";
+import { BadRequestError, NotFoundError } from "@/lib/http/errors";
+import { logActivity } from "@/lib/activity/service";
+import { cancelPendingNotifications } from "@/lib/notifications/service";
+import { rowToTask } from "@/lib/tasks/mapper";
+import {
+  taskIdSchema,
+  type CreateTaskInput,
+  type TaskActionsInput,
+  type TaskListQuery,
+  type UpdateTaskInput,
+} from "@/lib/tasks/schema";
+import type { Task } from "@/lib/types";
+import type { Database } from "@/lib/types/database";
+
+const ACTIVE_STATUSES = ["PENDING", "IN_PROGRESS"] as const;
+
+function toDate(value: Date | string | null | undefined): string | null {
+  return value ? new Date(value).toISOString() : null;
+}
+
+export async function listTasks(
+  db: Db,
+  userId: string,
+  filters: TaskListQuery = {}
+): Promise<Task[]> {
+  let query = db.from("tasks").select("*").order("created_at", { ascending: false });
+
+  if (filters.status) {
+    query = query.eq("status", filters.status);
+  }
+  if (filters.overdue) {
+    query = query
+      .in("status", [...ACTIVE_STATUSES])
+      .not("deadline", "is", null)
+      .lt("deadline", new Date().toISOString());
+  }
+  if (filters.from) {
+    query = query.gte("scheduled_start", new Date(filters.from).toISOString());
+  }
+  if (filters.to) {
+    query = query.lte("scheduled_start", new Date(filters.to).toISOString());
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data.map(rowToTask);
+}
+
+export async function getTask(db: Db, userId: string, id: string): Promise<Task> {
+  const parsedId = taskIdSchema.parse(id);
+
+  const { data, error } = await db
+    .from("tasks")
+    .select("*")
+    .eq("id", parsedId)
+    .eq("user_id", userId)
+    .single();
+
+  if (error || !data) {
+    throw new NotFoundError("Tarea no encontrada");
+  }
+
+  return rowToTask(data);
+}
+
+export async function createTask(
+  db: Db,
+  userId: string,
+  input: CreateTaskInput
+): Promise<Task> {
+  const { data, error } = await db
+    .from("tasks")
+    .insert({
+      user_id: userId,
+      title: input.title,
+      description: input.description ?? null,
+      status: input.status,
+      estimated_minutes: input.estimatedMinutes ?? null,
+      scheduled_start: toDate(input.scheduledStart),
+      scheduled_end: toDate(input.scheduledEnd),
+      deadline: toDate(input.deadline),
+      priority: input.priority,
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "No se pudo crear la tarea");
+  }
+
+  await logActivity(db, { userId, action: "TASK_CREATED", taskId: data.id });
+
+  if (data.scheduled_start) {
+    await logActivity(db, {
+      userId,
+      action: "TASK_SCHEDULED",
+      taskId: data.id,
+      metadata: { scheduled_start: data.scheduled_start },
+    });
+  }
+
+  return rowToTask(data);
+}
+
+export async function updateTask(
+  db: Db,
+  userId: string,
+  id: string,
+  patch: UpdateTaskInput
+): Promise<Task> {
+  const current = await getTask(db, userId, id);
+  const parsedId = taskIdSchema.parse(id);
+
+  const updates: Database["public"]["Tables"]["tasks"]["Update"] = {};
+  if (patch.title !== undefined) updates.title = patch.title;
+  if (patch.description !== undefined)
+    updates.description = patch.description ?? null;
+  if (patch.status !== undefined) updates.status = patch.status;
+  if (patch.estimatedMinutes !== undefined)
+    updates.estimated_minutes = patch.estimatedMinutes ?? null;
+  if (patch.scheduledStart !== undefined)
+    updates.scheduled_start = toDate(patch.scheduledStart);
+  if (patch.scheduledEnd !== undefined)
+    updates.scheduled_end = toDate(patch.scheduledEnd);
+  if (patch.deadline !== undefined) updates.deadline = toDate(patch.deadline);
+  if (patch.priority !== undefined) updates.priority = patch.priority;
+
+  const { data, error } = await db
+    .from("tasks")
+    .update(updates)
+    .eq("id", parsedId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "No se pudo actualizar la tarea");
+  }
+
+  await logActivity(db, {
+    userId,
+    action: "TASK_UPDATED",
+    taskId: current.id,
+    metadata: { fields: Object.keys(updates) },
+  });
+
+  return rowToTask(data);
+}
+
+export async function completeTask(
+  db: Db,
+  userId: string,
+  id: string
+): Promise<Task> {
+  const current = await getTask(db, userId, id);
+
+  if (current.status === "COMPLETED") {
+    throw new BadRequestError("La tarea ya está completada");
+  }
+  if (current.status === "CANCELLED") {
+    throw new BadRequestError("La tarea está cancelada");
+  }
+
+  const { data, error } = await db
+    .from("tasks")
+    .update({ status: "COMPLETED", completed_at: new Date().toISOString() })
+    .eq("id", current.id)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "No se pudo completar la tarea");
+  }
+
+  await cancelPendingNotifications(db, { taskId: current.id });
+  await logActivity(db, { userId, action: "TASK_COMPLETED", taskId: current.id });
+
+  return rowToTask(data);
+}
+
+export async function cancelTask(
+  db: Db,
+  userId: string,
+  id: string
+): Promise<Task> {
+  const current = await getTask(db, userId, id);
+
+  if (current.status === "CANCELLED") {
+    throw new BadRequestError("La tarea ya está cancelada");
+  }
+  if (current.status === "COMPLETED") {
+    throw new BadRequestError("La tarea ya está completada");
+  }
+
+  const { data, error } = await db
+    .from("tasks")
+    .update({ status: "CANCELLED", cancelled_at: new Date().toISOString() })
+    .eq("id", current.id)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "No se pudo cancelar la tarea");
+  }
+
+  await cancelPendingNotifications(db, { taskId: current.id });
+  await logActivity(db, { userId, action: "TASK_CANCELLED", taskId: current.id });
+
+  return rowToTask(data);
+}
+
+export async function startTask(db: Db, userId: string, id: string): Promise<Task> {
+  const current = await getTask(db, userId, id);
+
+  if (current.status !== "PENDING") {
+    throw new BadRequestError("Solo se pueden iniciar tareas pendientes");
+  }
+
+  const { data, error } = await db
+    .from("tasks")
+    .update({ status: "IN_PROGRESS" })
+    .eq("id", current.id)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "No se pudo iniciar la tarea");
+  }
+
+  await logActivity(db, { userId, action: "TASK_STARTED", taskId: current.id });
+
+  return rowToTask(data);
+}
+
+type RescheduleInput = Extract<TaskActionsInput, { action: "postpone" | "move" }>;
+
+async function reschedule(
+  db: Db,
+  userId: string,
+  id: string,
+  input: RescheduleInput,
+  action: "postpone" | "move"
+): Promise<Task> {
+  const current = await getTask(db, userId, id);
+  const parsedId = taskIdSchema.parse(id);
+
+  let newStart: Date;
+  let newEnd: Date | null = null;
+
+  const previousDurationMs =
+    current.scheduledStart && current.scheduledEnd
+      ? new Date(current.scheduledEnd).getTime() -
+        new Date(current.scheduledStart).getTime()
+      : null;
+
+  if (input.action === "move") {
+    newStart = new Date(input.newStart);
+    if (input.newEnd) {
+      newEnd = new Date(input.newEnd);
+    } else if (previousDurationMs !== null) {
+      newEnd = new Date(newStart.getTime() + previousDurationMs);
+    }
+  } else if (input.minutes) {
+    if (!current.scheduledStart) {
+      throw new BadRequestError(
+        "La tarea no tiene hora planificada; usa 'move' con una hora concreta"
+      );
+    }
+    newStart = new Date(current.scheduledStart);
+    newStart.setMinutes(newStart.getMinutes() + input.minutes);
+    newEnd =
+      previousDurationMs !== null
+        ? new Date(newStart.getTime() + previousDurationMs)
+        : null;
+  } else if (input.newStart) {
+    newStart = new Date(input.newStart);
+    if (previousDurationMs !== null) {
+      newEnd = new Date(newStart.getTime() + previousDurationMs);
+    }
+  } else {
+    throw new BadRequestError("Indica minutos o nueva hora de inicio");
+  }
+
+  if (newEnd && newEnd <= newStart) {
+    throw new BadRequestError("El fin debe ser posterior al inicio");
+  }
+
+  const { data, error } = await db
+    .from("tasks")
+    .update({
+      scheduled_start: newStart.toISOString(),
+      scheduled_end: newEnd ? newEnd.toISOString() : null,
+    })
+    .eq("id", parsedId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "No se pudo reprogramar la tarea");
+  }
+
+  await cancelPendingNotifications(db, { taskId: current.id });
+  await logActivity(db, {
+    userId,
+    action: action === "move" ? "TASK_MOVED" : "TASK_POSTPONED",
+    taskId: current.id,
+    metadata: {
+      previous_start: current.scheduledStart,
+      new_start: data.scheduled_start,
+    },
+  });
+
+  return rowToTask(data);
+}
+
+export function postponeTask(
+  db: Db,
+  userId: string,
+  id: string,
+  input: Extract<TaskActionsInput, { action: "postpone" }>
+) {
+  return reschedule(db, userId, id, input, "postpone");
+}
+
+export function moveTask(
+  db: Db,
+  userId: string,
+  id: string,
+  input: Extract<TaskActionsInput, { action: "move" }>
+) {
+  return reschedule(db, userId, id, input, "move");
+}
+
+export function runTaskAction(
+  db: Db,
+  userId: string,
+  id: string,
+  input: TaskActionsInput
+): Promise<Task> {
+  switch (input.action) {
+    case "start":
+      return startTask(db, userId, id);
+    case "complete":
+      return completeTask(db, userId, id);
+    case "cancel":
+      return cancelTask(db, userId, id);
+    case "postpone":
+      return postponeTask(db, userId, id, input);
+    case "move":
+      return moveTask(db, userId, id, input);
+  }
+}
+
+export async function deleteTask(db: Db, userId: string, id: string): Promise<void> {
+  const current = await getTask(db, userId, id);
+
+  const { error } = await db.from("tasks").delete().eq("id", current.id);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}

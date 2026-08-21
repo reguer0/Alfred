@@ -32,8 +32,10 @@ export const ACTIVITY_ACTIONS = [
   "TASK_POSTPONED",
   "TASK_MOVED",
   "TASK_OVERDUE",
+  "TASK_UPDATED",
   "EVENT_CREATED",
   "EVENT_CANCELLED",
+  "EVENT_UPDATED",
 ] as const;
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
 
