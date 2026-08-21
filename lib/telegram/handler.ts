@@ -1,0 +1,400 @@
+import { computeHoyState } from "@/lib/dashboard/hoy";
+import {
+  cancelEvent,
+  createEvent,
+  listEvents,
+} from "@/lib/events/service";
+import { createTask, listTasks, runTaskAction } from "@/lib/tasks/service";
+import { getSettings } from "@/lib/settings/service";
+import { parseIntoIntent } from "@/lib/ai/parser";
+import type { Intent } from "@/lib/telegram/intents";
+import { getLinkedUserId, linkChatByCode } from "@/lib/telegram/linking";
+import { civilDateKeyIn, dayRangeInTz, localNaiveToUtcIso } from "@/lib/utils/date";
+import type { Db } from "@/lib/supabase/types";
+import type { Event, Task } from "@/lib/types";
+
+const HELP_TEXT = `Puedes decirme cosas como:
+
+• "Añade estudiar mañana a las 18 durante una hora"
+• "Ponme reunión con Carlos mañana a las 12 y avísame 10 minutos antes"
+• "¿Qué tengo hoy?"
+• "¿Qué debería estar haciendo?"
+• "He terminado el informe"
+• "Mueve el gimnasio a las 19"
+• "Pospón el informe 30 minutos"
+• "Cancela la reunión con Carlos"`;
+
+const LINK_INSTRUCTIONS = `Hola. Para usar Alfred necesito vincular esta cuenta con tu dashboard.
+
+1. Entra en Configuración del dashboard
+2. Genera un código de vinculación
+3. Envíame: /start TU_CODIGO`;
+
+export async function handleTelegramMessage(
+  db: Db,
+  chatId: number,
+  text: string
+): Promise<string> {
+  const trimmed = text.trim();
+
+  if (trimmed.startsWith("/start")) {
+    return handleStart(db, chatId, trimmed);
+  }
+  if (trimmed.startsWith("/help")) {
+    return HELP_TEXT;
+  }
+
+  const userId = await getLinkedUserId(db, chatId);
+  if (!userId) {
+    return LINK_INSTRUCTIONS;
+  }
+
+  const settings = await getSettings(db, userId);
+  const now = new Date();
+
+  let intent: Intent;
+  try {
+    intent = await parseIntoIntent(trimmed, {
+      nowIso: now.toISOString(),
+      timezone: settings.timezone,
+    });
+  } catch (cause) {
+    console.error("parser error:", cause);
+    return "No he entendido el mensaje. Prueba con /help para ver ejemplos.";
+  }
+
+  try {
+    return await executeIntent(db, userId, intent, settings.timezone);
+  } catch (cause) {
+    console.error("intent error:", cause);
+    return cause instanceof Error && cause.message
+      ? `⚠️ ${cause.message}`
+      : "⚠️ No he podido hacer eso. Inténtalo de nuevo.";
+  }
+}
+
+async function handleStart(db: Db, chatId: number, text: string): Promise<string> {
+  const code = text.split(/\s+/)[1];
+
+  if (!code) {
+    return LINK_INSTRUCTIONS;
+  }
+
+  const result = await linkChatByCode(db, chatId, code);
+
+  if (!result.linked) {
+    return "Ese código no es válido o ya se ha usado. Genera uno nuevo en Configuración.";
+  }
+
+  return "Cuenta vinculada. Ya puedes hablarme: prueba con \"¿qué tengo hoy?\" o \"añade estudiar mañana a las 18 durante una hora\".";
+}
+
+async function executeIntent(
+  db: Db,
+  userId: string,
+  intent: Intent,
+  timezone: string
+): Promise<string> {
+  switch (intent.action) {
+    case "create_task":
+      return createTaskReply(db, userId, intent, timezone);
+    case "create_event":
+      return createEventReply(db, userId, intent, timezone);
+    case "query_today":
+      return queryTodayReply(db, userId, timezone);
+    case "query_current":
+      return queryCurrentReply(db, userId, timezone);
+    case "complete_task":
+      return completeTaskReply(db, userId, intent.titleHint);
+    case "move_task":
+      return moveTaskReply(db, userId, intent, timezone);
+    case "postpone_task":
+      return postponeTaskReply(
+        db,
+        userId,
+        intent.titleHint,
+        intent.minutes ?? 30,
+        timezone
+      );
+    case "cancel_item":
+      return cancelItemReply(db, userId, intent.titleHint, intent.itemType);
+  }
+}
+
+async function createTaskReply(
+  db: Db,
+  userId: string,
+  intent: Extract<Intent, { action: "create_task" }>,
+  timezone: string
+): Promise<string> {
+  const scheduledStart = intent.scheduledStart
+    ? localNaiveToUtcIso(intent.scheduledStart, timezone)
+    : null;
+
+  const scheduledEnd =
+    scheduledStart && intent.estimatedMinutes
+      ? new Date(
+          new Date(scheduledStart).getTime() + intent.estimatedMinutes * 60_000
+        ).toISOString()
+      : null;
+
+  const task = await createTask(db, userId, {
+    title: intent.title,
+    status: "PENDING",
+    priority: "MEDIUM",
+    estimatedMinutes: intent.estimatedMinutes ?? null,
+    scheduledStart: scheduledStart ? new Date(scheduledStart) : null,
+    scheduledEnd: scheduledEnd ? new Date(scheduledEnd) : null,
+  });
+
+  const when = task.scheduledStart ? ` para el ${describeInstant(task.scheduledStart, timezone)}` : "";
+  return `Tarea "${task.title}" creada${when}.`;
+}
+
+async function createEventReply(
+  db: Db,
+  userId: string,
+  intent: Extract<Intent, { action: "create_event" }>,
+  timezone: string
+): Promise<string> {
+  const startAt = localNaiveToUtcIso(intent.startAt, timezone);
+  const endAt = intent.endAt
+    ? localNaiveToUtcIso(intent.endAt, timezone)
+    : new Date(new Date(startAt).getTime() + 60 * 60_000).toISOString();
+
+  const event = await createEvent(db, userId, {
+    title: intent.title,
+    startAt: new Date(startAt),
+    endAt: new Date(endAt),
+    location: intent.location ?? null,
+    reminderMinutes: intent.reminderMinutes ?? 10,
+  });
+
+  return `Evento "${event.title}" creado para ${describeInstant(event.startAt, timezone)}.`;
+}
+
+async function queryTodayReply(
+  db: Db,
+  userId: string,
+  timezone: string
+): Promise<string> {
+  const [tasks, events] = await Promise.all([
+    listTasks(db, userId),
+    todaysEvents(db, userId, timezone),
+  ]);
+
+  const hoy = computeHoyState(tasks, events, new Date());
+  const todayKey = civilDateKeyIn(new Date(), timezone);
+  const todayItems = hoy.timeline.filter((item) => item.startAt && civilDateKeyIn(new Date(item.startAt), timezone) === todayKey);
+
+  const lines: string[] = [];
+
+  if (hoy.overdue.length > 0) {
+    lines.push("ATRASADAS");
+    for (const task of hoy.overdue) {
+      lines.push(`${task.title}${describeMinutes(task.estimatedMinutes)}`);
+    }
+    lines.push("");
+  }
+
+  if (todayItems.length > 0) {
+    for (const item of todayItems) {
+      const prefix = item.type === "event" ? `${formatTimeIn(item.startAt, timezone)} ` : "";
+      lines.push(`${prefix}${item.title}`);
+    }
+    lines.push("");
+  }
+
+  if (lines.length === 0) {
+    return "Hoy no tienes nada planificado.";
+  }
+
+  lines.push(`Trabajo estimado pendiente: ${describeDuration(hoy.estimatedMinutesLeft)}`);
+
+  return lines.join("\n");
+}
+
+async function queryCurrentReply(
+  db: Db,
+  userId: string,
+  timezone: string
+): Promise<string> {
+  const [tasks, events] = await Promise.all([
+    listTasks(db, userId),
+    todaysEvents(db, userId, timezone),
+  ]);
+
+  const hoy = computeHoyState(tasks, events, new Date());
+
+  if (!hoy.current) {
+    return "Ahora mismo no tienes ninguna tarea en curso. Es buen momento para adelantar trabajo.";
+  }
+
+  const minutes = Math.max(0, Math.round(hoy.current.minutesLeft));
+  return `Ahora te toca: ${hoy.current.task.title} (te quedan ${describeDuration(minutes)}).`;
+}
+
+async function completeTaskReply(
+  db: Db,
+  userId: string,
+  hint: string
+): Promise<string> {
+  const task = await findTaskByHint(db, userId, hint);
+
+  if (!task) {
+    return `No encuentro ninguna tarea activa que coincida con "${hint}".`;
+  }
+
+  await runTaskAction(db, userId, task.id, { action: "complete" });
+  return `Completada: ${task.title}`;
+}
+
+async function moveTaskReply(
+  db: Db,
+  userId: string,
+  intent: Extract<Intent, { action: "move_task" }>,
+  timezone: string
+): Promise<string> {
+  const task = await findTaskByHint(db, userId, intent.titleHint);
+
+  if (!task) {
+    return `No encuentro ninguna tarea que coincida con "${intent.titleHint}".`;
+  }
+
+  const updated = await runTaskAction(db, userId, task.id, {
+    action: "move",
+    newStart: new Date(localNaiveToUtcIso(intent.newStart, timezone)),
+    newEnd: intent.newEnd
+      ? new Date(localNaiveToUtcIso(intent.newEnd, timezone))
+      : undefined,
+  });
+
+  return `"${updated.title}" movida para ${describeInstant(updated.scheduledStart, timezone)}.`;
+}
+
+async function postponeTaskReply(
+  db: Db,
+  userId: string,
+  hint: string,
+  minutes: number,
+  timezone: string
+): Promise<string> {
+  const task = await findTaskByHint(db, userId, hint);
+
+  if (!task) {
+    return `No encuentro ninguna tarea que coincida con "${hint}".`;
+  }
+
+  const updated = await runTaskAction(db, userId, task.id, {
+    action: "postpone",
+    minutes,
+  });
+
+  return `"${updated.title}" pospuesta para ${describeInstant(updated.scheduledStart, timezone)}.`;
+}
+
+async function cancelItemReply(
+  db: Db,
+  userId: string,
+  hint: string,
+  itemType: "task" | "event" | "any"
+): Promise<string> {
+  if (itemType !== "event") {
+    const task = await findTaskByHint(db, userId, hint);
+    if (task) {
+      await runTaskAction(db, userId, task.id, { action: "cancel" });
+      return `Cancelada la tarea: ${task.title}`;
+    }
+    if (itemType === "task") {
+      return `No encuentro ninguna tarea que coincida con "${hint}".`;
+    }
+  }
+
+  const event = await findEventByHint(db, userId, hint);
+  if (event) {
+    await cancelEvent(db, userId, event.id);
+    return `Cancelado el evento: ${event.title}`;
+  }
+
+  return `No encuentro nada que coincida con "${hint}".`;
+}
+
+async function findTaskByHint(db: Db, userId: string, hint: string): Promise<Task | null> {
+  const tasks = await listTasks(db, userId);
+  const needle = hint.toLowerCase();
+  const matches = tasks.filter(
+    (task) =>
+      ["PENDING", "IN_PROGRESS"].includes(task.status) &&
+      task.title.toLowerCase().includes(needle)
+  );
+
+  if (matches.length === 0) {
+    return null;
+  }
+
+  return matches.sort(byScheduledStart).at(0) ?? matches[0];
+}
+
+async function findEventByHint(db: Db, userId: string, hint: string): Promise<Event | null> {
+  const events = await listEvents(db, userId, {
+    from: new Date(Date.now() - 365 * 24 * 3600_000),
+    to: new Date(Date.now() + 365 * 24 * 3600_000),
+  });
+
+  const needle = hint.toLowerCase();
+  const matches = events.filter(
+    (event) => event.status === "CONFIRMED" && event.title.toLowerCase().includes(needle)
+  );
+
+  if (matches.length === 0) {
+    return null;
+  }
+
+  return matches.sort((a, b) => a.startAt.localeCompare(b.startAt))[0];
+}
+
+async function todaysEvents(db: Db, userId: string, timezone: string): Promise<Event[]> {
+  const { from, to } = dayRangeInTz(new Date(), timezone);
+  return listEvents(db, userId, { from: new Date(from), to: new Date(to) });
+}
+
+function byScheduledStart(a: Task, b: Task): number {
+  const av = a.scheduledStart ?? "9999";
+  const bv = b.scheduledStart ?? "9999";
+  return av.localeCompare(bv);
+}
+
+function describeInstant(iso: string | null, timezone: string): string {
+  if (!iso) return "sin hora";
+  const date = new Date(iso);
+  const formatted = new Intl.DateTimeFormat("es-ES", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: timezone,
+  }).format(date);
+  return `el ${formatted}`;
+}
+
+function formatTimeIn(iso: string, timezone: string): string {
+  return new Intl.DateTimeFormat("es-ES", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: timezone,
+  }).format(new Date(iso));
+}
+
+function describeMinutes(minutes: number | null): string {
+  return minutes ? ` — ${describeDuration(minutes)}` : "";
+}
+
+function describeDuration(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (hours === 0) return `${minutes} min`;
+  if (minutes === 0) return `${hours} h`;
+  return `${hours} h ${minutes} min`;
+}

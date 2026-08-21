@@ -21,6 +21,8 @@ export interface Database {
           daily_briefing_time: string;
           evening_review_enabled: boolean;
           evening_review_time: string;
+          telegram_chat_id: string | null;
+          telegram_link_code: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -31,6 +33,8 @@ export interface Database {
           daily_briefing_time?: string;
           evening_review_enabled?: boolean;
           evening_review_time?: string;
+          telegram_chat_id?: string | null;
+          telegram_link_code?: string | null;
           created_at?: string;
           updated_at?: string;
         };

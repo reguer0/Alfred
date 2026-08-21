@@ -13,6 +13,7 @@ function rowToSettings(row: SettingsRow): UserSettings {
     dailyBriefingTime: row.daily_briefing_time.slice(0, 5),
     eveningReviewEnabled: row.evening_review_enabled,
     eveningReviewTime: row.evening_review_time.slice(0, 5),
+    telegramChatId: row.telegram_chat_id,
   };
 }
 

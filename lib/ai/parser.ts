@@ -1,0 +1,67 @@
+import OpenAI from "openai";
+import { intentSchema, type Intent } from "@/lib/telegram/intents";
+
+const SYSTEM_PROMPT = `Eres el parser de intenciones de Alfred, un asistente de productividad.
+Convierte el mensaje del usuario en UNA intención JSON. No respondas texto, solo JSON.
+
+Acciones disponibles:
+- {"action":"create_task","title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":60|null}
+- {"action":"create_event","title":"...","startAt":"AAAA-MM-DDTHH:MM","endAt":"AAAA-MM-DDTHH:MM"|null,"location":"..."|null,"reminderMinutes":10|null}
+- {"action":"query_today"} — "¿qué tengo hoy?", "qué hay planeado para hoy"
+- {"action":"query_current"} — "¿qué debería estar haciendo ahora?"
+- {"action":"complete_task","titleHint":"palabras del título"} — "he terminado el informe"
+- {"action":"move_task","titleHint":"...","newStart":"AAAA-MM-DDTHH:MM","newEnd":null} — "mueve el gimnasio a las 19"
+- {"action":"postpone_task","titleHint":"...","minutes":30} — "pospón el informe media hora" (usa null para 30 por defecto)
+- {"action":"cancel_item","titleHint":"...","itemType":"task"|"event"|"any"} — "cancela la reunión con Carlos"
+
+Reglas:
+- Fechas relativas ("mañana", "el jueves", "hoy a las 18") calcúlalas respecto a la fecha actual dada en el contexto, en la zona horaria del usuario.
+- Si dicen "una hora"/"media hora" usa estimatedMinutes 60/30; "hora y media" 90.
+- titleHint: usa las palabras distintivas del título, sin fechas ni horas.
+- Reuniones/citas/quedadas → create_event. Trabajos/estudio/encargos → create_task.
+- Si no encaja en nada, devuelve {"action":"query_today"}.`;
+
+export interface ParserContext {
+  nowIso: string;
+  timezone: string;
+}
+
+export async function parseIntoIntent(
+  message: string,
+  context: ParserContext
+): Promise<Intent> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    throw new Error("Falta OPENAI_API_KEY");
+  }
+
+  const openai = new OpenAI({ apiKey });
+  const completion = await openai.chat.completions.create({
+    model: "gpt-4o-mini",
+    temperature: 0,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT },
+      {
+        role: "user",
+        content: `Contexto: ahora es ${context.nowIso} (zona horaria ${context.timezone}).\nMensaje: ${message}`,
+      },
+    ],
+  });
+
+  const raw = completion.choices[0]?.message?.content ?? "{}";
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(raw);
+  } catch {
+    throw new Error("La respuesta de la IA no es JSON válido");
+  }
+
+  const result = intentSchema.safeParse(parsedJson);
+  if (!result.success) {
+    throw new Error("La intención devuelta por la IA no es válida");
+  }
+
+  return result.data;
+}

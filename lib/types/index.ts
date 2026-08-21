@@ -46,6 +46,7 @@ export interface UserSettings {
   dailyBriefingTime: string;
   eveningReviewEnabled: boolean;
   eveningReviewTime: string;
+  telegramChatId: string | null;
 }
 
 export interface Task {

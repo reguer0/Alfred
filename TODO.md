@@ -50,12 +50,12 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 - [x] Suscripción Supabase Realtime: cambios desde Telegram reflejan sin refrescar (§25) + auto-refresh cada minuto
 
 ### Telegram Bot (§7, §12)
-- [ ] Crear bot con @BotFather y registrar webhook
-- [ ] Parser IA con OpenAI: mensaje → intención JSON estructurada (§28)
-- [ ] Validación de la intención en backend antes de ejecutar
-- [ ] Intenciones: crear tarea/reunión, consultar ("¿qué tengo hoy?", "¿qué debería estar haciendo?"), completar, mover, posponer, cancelar
-- [ ] Respuestas de confirmación con formato (✅ creado, recordatorio, etc.)
-- [ ] Identificación de usuario por chat_id
+- [x] Crear bot con @BotFather y registrar webhook (`@Alfred_gk_bot`; endpoint + validación por secret; en local, `scripts/telegram-dev.mjs` hace polling)
+- [x] Parser IA con OpenAI: mensaje → intención JSON estructurada (§28)
+- [x] Validación de la intención en backend antes de ejecutar
+- [x] Intenciones: crear tarea/reunión, consultar ("¿qué tengo hoy?", "¿qué debería estar haciendo?"), completar, mover, posponer, cancelar
+- [x] Respuestas de confirmación con formato (✅ creado, recordatorio, etc.)
+- [x] Identificación de usuario por chat_id (código de vinculación desde Configuración)
 
 ### Trigger.dev (§6)
 - [ ] `npx trigger.dev@latest init` y config del proyecto

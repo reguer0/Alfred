@@ -1,16 +1,22 @@
+import { createAdminClient } from "@/lib/supabase/admin";
+import { handleTelegramMessage } from "@/lib/telegram/handler";
+import { sendMessage } from "@/lib/telegram/api";
+
 interface TelegramUpdate {
   update_id: number;
   message?: {
     message_id: number;
+    chat: { id: number };
     from?: { id: number; first_name?: string };
     text?: string;
   };
 }
 
 /**
- * Webhook de Telegram (guia.txt §12).
- * Flujo previsto: mensaje → IA parser → JSON estructurado → validación
- * → Supabase → Trigger.dev. La implementación llega en el MVP 1.
+ * Webhook de Telegram (guia.txt §7, §12, §28).
+ * mensaje → parser IA → intención JSON → validación → servicios → respuesta.
+ * Usa el cliente admin: la petición viene de Telegram, no de una sesión web;
+ * el usuario se resuelve por chat_id vinculado.
  */
 export async function POST(request: Request) {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
@@ -28,13 +34,33 @@ export async function POST(request: Request) {
     return Response.json({ error: "invalid_json" }, { status: 400 });
   }
 
-  if (!update.message?.text) {
-    return Response.json({ ok: true });
+  const text = update.message?.text?.trim();
+  const chatId = update.message?.chat?.id;
+
+  if (!text || !chatId || !text.startsWith("/")) {
+    // Los mensajes sin comando también se procesan; solo ignoramos vacíos.
+    if (!text || !chatId) {
+      return Response.json({ ok: true });
+    }
   }
 
-  // TODO (MVP 1): identificar al usuario por chat de Telegram, interpretar la
-  // intención con el parser de IA y ejecutarla contra Supabase.
-  console.log("Telegram update recibido:", update.update_id);
+  try {
+    const db = createAdminClient();
+    const reply = await handleTelegramMessage(db, chatId, text ?? "");
+    await sendMessage(chatId, reply);
+  } catch (cause) {
+    console.error("telegram webhook error:", cause);
+    if (chatId) {
+      try {
+        await sendMessage(
+          chatId,
+          "Ha ocurrido un error procesando tu mensaje. Inténtalo de nuevo."
+        );
+      } catch {
+        // Si falla el envío del error no podemos hacer nada más.
+      }
+    }
+  }
 
   return Response.json({ ok: true });
 }
