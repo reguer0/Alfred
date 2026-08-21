@@ -51,14 +51,14 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 
 ### Telegram Bot (§7, §12)
 - [x] Crear bot con @BotFather y registrar webhook (`@Alfred_gk_bot`; endpoint + validación por secret; en local, `scripts/telegram-dev.mjs` hace polling)
-- [x] Parser IA con OpenAI: mensaje → intención JSON estructurada (§28)
+- [x] Parser IA con Groq (API compatible con OpenAI; `AI_API_KEY`/`AI_BASE_URL`/`AI_MODEL`, modelo `openai/gpt-oss-120b`): mensaje → intención JSON estructurada (§28)
 - [x] Validación de la intención en backend antes de ejecutar
 - [x] Intenciones: crear tarea/reunión, consultar ("¿qué tengo hoy?", "¿qué debería estar haciendo?"), completar, mover, posponer, cancelar
 - [x] Respuestas de confirmación con formato (✅ creado, recordatorio, etc.)
 - [x] Identificación de usuario por chat_id (código de vinculación desde Configuración)
 
 ### Trigger.dev (§6)
-- [x] `npx trigger.dev@latest init` y config del proyecto (`trigger.config.ts` + tareas v4 listas; falta cuenta/token del usuario — ver `trigger/README.md`)
+- [x] `npx trigger.dev@latest init` y config del proyecto (`trigger.config.ts` + tareas v4; claves verificadas y env vars subidas al dashboard) (§6)
 - [x] Job de recordatorios: antes de empezar, tiempo restante, deadline (§22)
 - [x] Job Daily Briefing según `user_settings` (hora/zona horaria) (§20)
 - [x] Envío de mensajes vía Telegram Bot API
@@ -97,3 +97,4 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 - [ ] Manejo de errores consistente en APIs y UI (estados de carga, vacío, error)
 - [ ] Tests (al menos de servicios de negocio y parser IA)
 - [ ] Deploy en Vercel + webhooks/secretos en producción
+    

@@ -30,14 +30,19 @@ export async function parseIntoIntent(
   message: string,
   context: ParserContext
 ): Promise<Intent> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  // Proveedor compatible con OpenAI (Groq, Gemini, Ollama...):
+  // AI_API_KEY obligatoria; AI_BASE_URL/AI_MODEL opcionales.
+  const apiKey = process.env.AI_API_KEY;
   if (!apiKey) {
-    throw new Error("Falta OPENAI_API_KEY");
+    throw new Error("Falta AI_API_KEY");
   }
 
-  const openai = new OpenAI({ apiKey });
+  const openai = new OpenAI({
+    apiKey,
+    baseURL: process.env.AI_BASE_URL || undefined,
+  });
   const completion = await openai.chat.completions.create({
-    model: "gpt-4o-mini",
+    model: process.env.AI_MODEL || "gpt-4o-mini",
     temperature: 0,
     response_format: { type: "json_object" },
     messages: [

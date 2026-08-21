@@ -16,7 +16,7 @@ Jobs programados (guia.txt §6, §17, §19–23):
 3. Copia la DEV secret key como `TRIGGER_SECRET_KEY`
 4. En el dashboard de Trigger.dev, añade las variables de entorno que
    usan las tareas: `NEXT_PUBLIC_SUPABASE_URL`,
-   `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`, `OPENAI_API_KEY`.
+   `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`.
 5. Desarrollo:
 
 ```bash
