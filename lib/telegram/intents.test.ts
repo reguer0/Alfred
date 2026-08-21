@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { intentSchema } from "@/lib/telegram/intents";
+
+describe("intentSchema", () => {
+  it("acepta una creación de tarea completa", () => {
+    const intent = intentSchema.parse({
+      action: "create_task",
+      title: "Estudiar",
+      scheduledStart: "2026-08-22T18:00",
+      estimatedMinutes: 60,
+    });
+
+    expect(intent.action).toBe("create_task");
+  });
+
+  it("creación de tarea sin fecha es válida", () => {
+    expect(() =>
+      intentSchema.parse({ action: "create_task", title: "Comprar pan" })
+    ).not.toThrow();
+  });
+
+  it("cancel_item aplica 'any' por defecto", () => {
+    const intent = intentSchema.parse({
+      action: "cancel_item",
+      titleHint: "reunión con Carlos",
+    });
+    expect(intent.itemType).toBe("any");
+  });
+
+  it("rechaza títulos vacíos", () => {
+    expect(() =>
+      intentSchema.parse({ action: "create_task", title: "   " })
+    ).toThrow();
+  });
+
+  it("rechaza fechas que no son locales ingenuas", () => {
+    expect(() =>
+      intentSchema.parse({
+        action: "create_event",
+        title: "Reunión",
+        startAt: "2026-08-22T18:00:00.000Z",
+      })
+    ).toThrow();
+  });
+
+  it("rechaza acciones desconocidas", () => {
+    expect(() => intentSchema.parse({ action: "delete_everything" })).toThrow();
+  });
+});
