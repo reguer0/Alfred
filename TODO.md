@@ -17,16 +17,16 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 ## MVP 1 — Núcleo
 
 ### Infraestructura
-- [ ] Crear proyecto Supabase (o entorno local con `supabase init` + `start`)
-- [ ] Aplicar migración `00001_initial_schema.sql`
-- [ ] Rellenar `.env.local` con credenciales reales
-- [ ] Instalar y configurar Zod para validación de inputs
+- [x] Crear proyecto Supabase (remoto: `gyhucmxhgrxepodrlikh`)
+- [x] Aplicar migración `00001_initial_schema.sql` ✓ (tablas, RLS, trigger verificados)
+- [x] Rellenar `.env.local` con credenciales reales (publishable + service role)
+- [x] Instalar y configurar Zod (`lib/auth/schemas.ts`, `lib/tasks/schema.ts`, `lib/events/schema.ts`)
 
 ### Auth (guia.txt §5)
-- [ ] `proxy.ts` (antes middleware) para refresco de sesión Supabase
-- [ ] Página de login (email + contraseña o magic link)
-- [ ] Callback de auth y logout
-- [ ] Proteger rutas del dashboard (redirigir a login si no hay sesión)
+- [x] `proxy.ts` (antes middleware) para refresco de sesión Supabase y protección de rutas
+- [x] Página de login (email + contraseña, registro incluido)
+- [x] Callback de auth (`/auth/callback`) y logout (acción en sidebar)
+- [x] Proteger rutas del dashboard (redirigir a login si no hay sesión)
 - [ ] Vincular `chat_id` de Telegram al usuario autenticado
 
 ### Lógica de negocio

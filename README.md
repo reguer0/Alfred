@@ -12,6 +12,7 @@ cómo reorganizar tu día cuando algo se retrasa. Se usa indistintamente desde
 | ----------- | ----------------------------------- |
 | Frontend    | Next.js 16 + TypeScript + Tailwind v4 |
 | Componentes | shadcn/ui                           |
+| Gestor      | pnpm                                |
 | Backend/API | Route Handlers de Next.js           |
 | Base datos  | Supabase (PostgreSQL + Auth + Realtime) |
 | Scheduler   | Trigger.dev                         |
@@ -47,10 +48,10 @@ trigger/                    # Jobs Trigger.dev (recordatorios, briefings)
 ## Puesta en marcha
 
 ```bash
-npm install
+pnpm install
 cp .env.example .env.local   # y rellena las credenciales
 npx supabase start           # BBDD local + aplica migraciones
-npm run dev
+pnpm dev
 ```
 
 ## Hoja de ruta

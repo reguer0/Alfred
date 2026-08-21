@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, ChartColumn, ListTodo, Settings, Sun } from "lucide-react";
+import { CalendarDays, ChartColumn, ListTodo, LogOut, Settings, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { signOutAction } from "@/lib/auth/actions";
 
 const NAV_ITEMS = [
   { href: "/hoy", label: "Hoy", icon: Sun },
@@ -13,7 +16,11 @@ const NAV_ITEMS = [
   { href: "/configuracion", label: "Configuración", icon: Settings },
 ] as const;
 
-export function Sidebar() {
+interface SidebarProps {
+  userEmail?: string | null;
+}
+
+export function Sidebar({ userEmail }: SidebarProps) {
   const pathname = usePathname();
 
   return (
@@ -41,6 +48,28 @@ export function Sidebar() {
           );
         })}
       </nav>
+      {userEmail && (
+        <div className="p-3">
+          <Separator className="mb-3" />
+          <p
+            className="mb-2 truncate px-3 text-xs text-muted-foreground"
+            title={userEmail}
+          >
+            {userEmail}
+          </p>
+          <form action={signOutAction}>
+            <Button
+              type="submit"
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start gap-3 px-3 text-muted-foreground"
+            >
+              <LogOut className="size-4" />
+              Salir
+            </Button>
+          </form>
+        </div>
+      )}
     </aside>
   );
 }
