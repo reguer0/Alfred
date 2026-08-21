@@ -1,26 +1,50 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { EventList } from "@/components/events/event-list";
+import { TaskList } from "@/components/tasks/task-list";
+import { getCurrentUser } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
+import { listEvents } from "@/lib/events/service";
+import { listTasks } from "@/lib/tasks/service";
 
 export const metadata: Metadata = {
   title: "Tareas",
 };
 
-export default function TareasPage() {
+export default async function TareasPage() {
+  const user = await getCurrentUser();
+  if (!user) {
+    redirect("/login");
+  }
+
+  const db = await createClient();
+  const [tasks, events] = await Promise.all([
+    listTasks(db, user.id),
+    listEvents(db, user.id),
+  ]);
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Tareas</h1>
-          <p className="text-sm text-muted-foreground">
-            Todas tus tareas y eventos: crear, editar, completar, posponer o cancelar.
-          </p>
-        </div>
-        {/* TODO (MVP 1): botón "+ Añadir" con formulario y creación por lenguaje
-            natural (guia.txt §11). */}
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Tareas y eventos</h1>
+        <p className="text-sm text-muted-foreground">
+          Crea, edita, completa, pospone o cancela. Todo se sincroniza con Telegram.
+        </p>
       </div>
 
-      <div className="flex h-96 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
-        La lista de tareas llegará en el MVP 1.
-      </div>
+      <Tabs defaultValue="tasks">
+        <TabsList>
+          <TabsTrigger value="tasks">Tareas ({tasks.length})</TabsTrigger>
+          <TabsTrigger value="events">Eventos ({events.length})</TabsTrigger>
+        </TabsList>
+        <TabsContent value="tasks" className="mt-4">
+          <TaskList tasks={tasks} />
+        </TabsContent>
+        <TabsContent value="events" className="mt-4">
+          <EventList events={events} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

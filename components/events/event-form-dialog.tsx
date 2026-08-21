@@ -1,0 +1,163 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { apiFetch } from "@/lib/api-client";
+import { datetimeLocalToIso, toDatetimeLocalValue } from "@/lib/utils/date";
+import type { Event } from "@/lib/types";
+
+interface EventFormDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  event?: Event;
+}
+
+export function EventFormDialog({ open, onOpenChange, event }: EventFormDialogProps) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function handleOpenChange(next: boolean) {
+    if (!next) setError(null);
+    onOpenChange(next);
+  }
+
+  async function handleSubmit(formEvent: React.FormEvent<HTMLFormElement>) {
+    formEvent.preventDefault();
+    setPending(true);
+    setError(null);
+
+    const formData = new FormData(formEvent.currentTarget);
+    const payload = {
+      title: String(formData.get("title") ?? "").trim(),
+      description: String(formData.get("description") ?? "").trim() || null,
+      startAt: datetimeLocalToIso(String(formData.get("startAt") ?? "")),
+      endAt: datetimeLocalToIso(String(formData.get("endAt") ?? "")),
+      location: String(formData.get("location") ?? "").trim() || null,
+      reminderMinutes: Number(formData.get("reminderMinutes")) || null,
+    };
+
+    try {
+      if (event) {
+        await apiFetch(`/api/events/${event.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiFetch("/api/events", { method: "POST", body: JSON.stringify(payload) });
+      }
+      onOpenChange(false);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Error inesperado");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{event ? "Editar evento" : "Nuevo evento"}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="event-title">Título</Label>
+            <Input
+              id="event-title"
+              name="title"
+              defaultValue={event?.title}
+              placeholder="Reunión con Carlos"
+              required
+              maxLength={200}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="startAt">Empieza</Label>
+              <Input
+                id="startAt"
+                name="startAt"
+                type="datetime-local"
+                defaultValue={toDatetimeLocalValue(event?.startAt)}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="endAt">Termina</Label>
+              <Input
+                id="endAt"
+                name="endAt"
+                type="datetime-local"
+                defaultValue={toDatetimeLocalValue(event?.endAt)}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="location">Lugar</Label>
+              <Input
+                id="location"
+                name="location"
+                defaultValue={event?.location ?? ""}
+                placeholder="Oficina"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="reminderMinutes">Aviso (min antes)</Label>
+              <Input
+                id="reminderMinutes"
+                name="reminderMinutes"
+                type="number"
+                min={0}
+                max={10080}
+                defaultValue={event?.reminderMinutes ?? ""}
+                placeholder="10"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="description">Descripción</Label>
+            <Textarea
+              id="description"
+              name="description"
+              defaultValue={event?.description ?? ""}
+              rows={2}
+            />
+          </div>
+
+          {error && <p className="text-sm text-destructive">{error}</p>}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Guardando…" : event ? "Guardar cambios" : "Crear evento"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -1,0 +1,194 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { apiFetch } from "@/lib/api-client";
+import {
+  datetimeLocalToIso,
+  toDatetimeLocalValue,
+} from "@/lib/utils/date";
+import type { Task, TaskPriority } from "@/lib/types";
+
+const PRIORITIES: Array<{ value: TaskPriority; label: string }> = [
+  { value: "LOW", label: "Baja" },
+  { value: "MEDIUM", label: "Media" },
+  { value: "HIGH", label: "Alta" },
+];
+
+interface TaskFormDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  task?: Task;
+}
+
+export function TaskFormDialog({ open, onOpenChange, task }: TaskFormDialogProps) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function handleOpenChange(next: boolean) {
+    if (!next) setError(null);
+    onOpenChange(next);
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+
+    const formData = new FormData(event.currentTarget);
+    const payload = {
+      title: String(formData.get("title") ?? "").trim(),
+      description: String(formData.get("description") ?? "").trim() || null,
+      estimatedMinutes: Number(formData.get("estimatedMinutes")) || null,
+      priority: String(formData.get("priority") ?? "MEDIUM"),
+      scheduledStart: datetimeLocalToIso(String(formData.get("scheduledStart") ?? "")),
+      scheduledEnd: datetimeLocalToIso(String(formData.get("scheduledEnd") ?? "")),
+      deadline: datetimeLocalToIso(String(formData.get("deadline") ?? "")),
+    };
+
+    try {
+      if (task) {
+        await apiFetch(`/api/tasks/${task.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiFetch("/api/tasks", { method: "POST", body: JSON.stringify(payload) });
+      }
+      onOpenChange(false);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Error inesperado");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{task ? "Editar tarea" : "Nueva tarea"}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="title">Título</Label>
+            <Input
+              id="title"
+              name="title"
+              defaultValue={task?.title}
+              placeholder="Preparar informe"
+              required
+              maxLength={200}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="description">Descripción</Label>
+            <Textarea
+              id="description"
+              name="description"
+              defaultValue={task?.description ?? ""}
+              rows={2}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="estimatedMinutes">Duración estimada (min)</Label>
+              <Input
+                id="estimatedMinutes"
+                name="estimatedMinutes"
+                type="number"
+                min={1}
+                max={1440}
+                defaultValue={task?.estimatedMinutes ?? ""}
+                placeholder="60"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="priority">Prioridad</Label>
+              <Select name="priority" defaultValue={task?.priority ?? "MEDIUM"}>
+                <SelectTrigger id="priority" className="w-full">
+                  <SelectValue placeholder="Prioridad" />
+                </SelectTrigger>
+                <SelectContent>
+                  {PRIORITIES.map(({ value, label }) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="scheduledStart">Empieza</Label>
+              <Input
+                id="scheduledStart"
+                name="scheduledStart"
+                type="datetime-local"
+                defaultValue={toDatetimeLocalValue(task?.scheduledStart)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="scheduledEnd">Termina</Label>
+              <Input
+                id="scheduledEnd"
+                name="scheduledEnd"
+                type="datetime-local"
+                defaultValue={toDatetimeLocalValue(task?.scheduledEnd)}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="deadline">Deadline</Label>
+            <Input
+              id="deadline"
+              name="deadline"
+              type="datetime-local"
+              defaultValue={toDatetimeLocalValue(task?.deadline)}
+            />
+          </div>
+
+          {error && <p className="text-sm text-destructive">{error}</p>}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Guardando…" : task ? "Guardar cambios" : "Crear tarea"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

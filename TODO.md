@@ -41,13 +41,13 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 - [x] Acciones: iniciar, completar, cancelar (≠ eliminar), posponer, mover vía `/actions` (§13–17)
 
 ### Dashboard funcional (§8–11)
-- [ ] Vista "Hoy" real: hora actual, tarea actual con progreso, próximas, reuniones, atrasadas, tiempo libre (§9)
-- [ ] Lista de tareas/eventos con filtros por estado
-- [ ] Formulario crear/editar tarea y evento (título, duración, deadline, prioridad, recordatorio)
-- [ ] Botones completar / cancelar / posponer / mover en cada elemento
-- [ ] Calendario semanal con eventos fijos y tareas planificadas
-- [ ] Timeline del día (§8)
-- [ ] Suscripción Supabase Realtime: cambios desde Telegram reflejan sin refrescar (§25)
+- [x] Vista "Hoy" real: tarea actual con progreso y tiempo restante, próximas, atrasadas con acciones rápidas, timeline del día, trabajo estimado pendiente (§9)
+- [x] Lista de tareas/eventos con filtros por estado
+- [x] Formulario crear/editar tarea y evento (título, duración, deadline, prioridad, recordatorio)
+- [x] Botones completar / cancelar / posponer (+30 min) / editar-mover / eliminar en cada elemento
+- [x] Calendario semanal con eventos fijos y tareas planificadas
+- [x] Timeline del día (§8)
+- [x] Suscripción Supabase Realtime: cambios desde Telegram reflejan sin refrescar (§25) + auto-refresh cada minuto
 
 ### Telegram Bot (§7, §12)
 - [ ] Crear bot con @BotFather y registrar webhook

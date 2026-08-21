@@ -1,0 +1,114 @@
+import type { Event, Task } from "@/lib/types";
+
+export interface CurrentTaskInfo {
+  task: Task;
+  progress: number;
+  minutesLeft: number;
+}
+
+export interface TimelineItem {
+  id: string;
+  type: "task" | "event";
+  title: string;
+  startAt: string;
+  endAt?: string;
+  status: string;
+}
+
+export interface HoyState {
+  current: CurrentTaskInfo | null;
+  upcoming: TimelineItem[];
+  overdue: Task[];
+  timeline: TimelineItem[];
+  estimatedMinutesLeft: number;
+}
+
+const ACTIVE_STATUSES = ["PENDING", "IN_PROGRESS"];
+
+function isOverdue(task: Task, now: Date): boolean {
+  return (
+    ACTIVE_STATUSES.includes(task.status) &&
+    task.deadline !== null &&
+    new Date(task.deadline) < now
+  );
+}
+
+function toTimelineItem(item: Task | Event): TimelineItem {
+  if ("scheduledStart" in item) {
+    return {
+      id: item.id,
+      type: "task",
+      title: item.title,
+      startAt: item.scheduledStart ?? "",
+      endAt: item.scheduledEnd ?? undefined,
+      status: item.status,
+    };
+  }
+  return {
+    id: item.id,
+    type: "event",
+    title: item.title,
+    startAt: item.startAt,
+    endAt: item.endAt,
+    status: item.status,
+  };
+}
+
+export function computeHoyState(tasks: Task[], events: Event[], now: Date): HoyState {
+  const activeTasks = tasks.filter((task) => ACTIVE_STATUSES.includes(task.status));
+
+  const currentEntry = activeTasks
+    .filter(
+      (task) =>
+        task.scheduledStart &&
+        task.scheduledEnd &&
+        new Date(task.scheduledStart) <= now &&
+        now < new Date(task.scheduledEnd)
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.scheduledStart!).getTime() - new Date(a.scheduledStart!).getTime()
+    )[0];
+
+  let current: CurrentTaskInfo | null = null;
+  if (currentEntry?.scheduledStart && currentEntry.scheduledEnd) {
+    const start = new Date(currentEntry.scheduledStart).getTime();
+    const end = new Date(currentEntry.scheduledEnd).getTime();
+    const progress = Math.min(100, Math.max(0, ((now.getTime() - start) / (end - start)) * 100));
+    const minutesLeft = Math.max(0, Math.round((end - now.getTime()) / 60_000));
+    current = { task: currentEntry, progress, minutesLeft };
+  }
+
+  const upcomingTasks = activeTasks
+    .filter((task) => task.scheduledStart && new Date(task.scheduledStart) > now)
+    .map(toTimelineItem);
+  const upcomingEvents = events
+    .filter((event) => event.status === "CONFIRMED" && new Date(event.startAt) > now)
+    .map(toTimelineItem);
+
+  const upcoming = [...upcomingEvents, ...upcomingTasks]
+    .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())
+    .slice(0, 5);
+
+  const overdue = tasks
+    .filter((task) => isOverdue(task, now))
+    .sort((a, b) => new Date(a.deadline!).getTime() - new Date(b.deadline!).getTime());
+
+  const todayEvents = events
+    .filter((event) => event.status === "CONFIRMED")
+    .map(toTimelineItem);
+  const scheduledToday = tasks
+    .filter((task) => task.scheduledStart)
+    .map(toTimelineItem);
+
+  const timeline = [...todayEvents, ...scheduledToday].sort(
+    (a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime()
+  );
+
+  const estimatedMinutesLeft = activeTasks.reduce(
+    (total, task) => total + (task.estimatedMinutes ?? 0),
+    0
+  );
+
+  return { current, upcoming, overdue, timeline, estimatedMinutesLeft };
+}
