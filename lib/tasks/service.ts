@@ -84,6 +84,7 @@ export async function createTask(
       scheduled_end: toDate(input.scheduledEnd),
       deadline: toDate(input.deadline),
       priority: input.priority,
+      recurrence: input.recurrence ?? null,
     })
     .select("*")
     .single();
@@ -128,6 +129,8 @@ export async function updateTask(
     updates.scheduled_end = toDate(patch.scheduledEnd);
   if (patch.deadline !== undefined) updates.deadline = toDate(patch.deadline);
   if (patch.priority !== undefined) updates.priority = patch.priority;
+  if (patch.recurrence !== undefined)
+    updates.recurrence = patch.recurrence ?? null;
 
   const { data, error } = await db
     .from("tasks")
@@ -178,7 +181,76 @@ export async function completeTask(
   await cancelPendingNotifications(db, { taskId: current.id });
   await logActivity(db, { userId, action: "TASK_COMPLETED", taskId: current.id });
 
+  if (data.recurrence && data.scheduled_start) {
+    await createNextRecurrence(db, userId, rowToTask(data));
+  }
+
   return rowToTask(data);
+}
+
+type Recurrence = NonNullable<UpdateTaskInput["recurrence"]>;
+
+function advanceOccurrence(from: Date, recurrence: Recurrence): Date {
+  const next = new Date(from);
+
+  if (recurrence === "DAILY") {
+    next.setUTCDate(next.getUTCDate() + 1);
+  } else if (recurrence === "WEEKLY") {
+    next.setUTCDate(next.getUTCDate() + 7);
+  } else {
+    const targetMonth = next.getUTCMonth() + 1;
+    next.setUTCDate(1);
+    next.setUTCMonth(targetMonth);
+  }
+
+  return next;
+}
+
+async function createNextRecurrence(
+  db: Db,
+  userId: string,
+  completed: Task
+): Promise<void> {
+  const start = new Date(completed.scheduledStart as string);
+  let nextStart = start;
+  do {
+    nextStart = advanceOccurrence(nextStart, completed.recurrence as Recurrence);
+  } while (nextStart.getTime() <= Date.now());
+
+  const durationMs =
+    completed.scheduledEnd !== null
+      ? new Date(completed.scheduledEnd).getTime() - start.getTime()
+      : null;
+
+  const { data, error } = await db
+    .from("tasks")
+    .insert({
+      user_id: userId,
+      title: completed.title,
+      description: completed.description,
+      status: "PENDING",
+      estimated_minutes: completed.estimatedMinutes,
+      scheduled_start: nextStart.toISOString(),
+      scheduled_end:
+        durationMs !== null
+          ? new Date(nextStart.getTime() + durationMs).toISOString()
+          : null,
+      priority: completed.priority,
+      recurrence: completed.recurrence,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "No se pudo generar la siguiente repetición");
+  }
+
+  await logActivity(db, {
+    userId,
+    action: "TASK_CREATED",
+    taskId: data.id,
+    metadata: { recurrenceOf: completed.id },
+  });
 }
 
 export async function cancelTask(

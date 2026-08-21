@@ -25,12 +25,18 @@ import {
   datetimeLocalToIso,
   toDatetimeLocalValue,
 } from "@/lib/utils/date";
-import type { Task, TaskPriority } from "@/lib/types";
+import type { Task, TaskPriority, TaskRecurrence } from "@/lib/types";
 
 const PRIORITIES: Array<{ value: TaskPriority; label: string }> = [
   { value: "LOW", label: "Baja" },
   { value: "MEDIUM", label: "Media" },
   { value: "HIGH", label: "Alta" },
+];
+
+const RECURRENCES: Array<{ value: TaskRecurrence; label: string }> = [
+  { value: "DAILY", label: "Cada día" },
+  { value: "WEEKLY", label: "Cada semana" },
+  { value: "MONTHLY", label: "Cada mes" },
 ];
 
 interface TaskFormDialogProps {
@@ -90,6 +96,10 @@ function TaskForm({ task, onClose }: TaskFormProps) {
       description: String(formData.get("description") ?? "").trim() || null,
       estimatedMinutes: Number(formData.get("estimatedMinutes")) || null,
       priority: String(formData.get("priority") ?? "MEDIUM"),
+      recurrence: (() => {
+        const raw = String(formData.get("recurrence") ?? "NONE");
+        return raw === "NONE" ? null : raw;
+      })(),
       scheduledStart: datetimeLocalToIso(String(formData.get("scheduledStart") ?? "")),
       scheduledEnd: datetimeLocalToIso(String(formData.get("scheduledEnd") ?? "")),
       deadline: datetimeLocalToIso(String(formData.get("deadline") ?? "")),
@@ -199,6 +209,23 @@ function TaskForm({ task, onClose }: TaskFormProps) {
           min={startValue || undefined}
           defaultValue={toDatetimeLocalValue(task?.deadline)}
         />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="recurrence">Repetir</Label>
+        <Select name="recurrence" defaultValue={task?.recurrence ?? "NONE"}>
+          <SelectTrigger id="recurrence" className="w-full">
+            <SelectValue placeholder="Sin repetición" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="NONE">No repetir</SelectItem>
+            {RECURRENCES.map(({ value, label }) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       {error && <p className="text-sm text-destructive">{error}</p>}

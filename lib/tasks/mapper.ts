@@ -13,6 +13,7 @@ export function rowToTask(row: TaskRow): Task {
     scheduledEnd: row.scheduled_end,
     deadline: row.deadline,
     priority: row.priority,
+    recurrence: (row.recurrence as Task["recurrence"]) ?? null,
     createdAt: row.created_at,
     completedAt: row.completed_at,
     cancelledAt: row.cancelled_at,

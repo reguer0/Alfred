@@ -9,7 +9,13 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TaskFormDialog } from "@/components/tasks/task-form-dialog";
 import { TaskRowActions } from "@/components/tasks/task-row-actions";
 import { formatDateTime, formatTime } from "@/lib/utils/date";
-import type { Task, TaskStatus } from "@/lib/types";
+import type { Task, TaskRecurrence, TaskStatus } from "@/lib/types";
+
+const RECURRENCE_LABELS: Record<TaskRecurrence, string> = {
+  DAILY: "Diaria",
+  WEEKLY: "Semanal",
+  MONTHLY: "Mensual",
+};
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
   PENDING: "Pendiente",
@@ -93,6 +99,11 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
                       </Badge>
                       {task.priority === "HIGH" && (
                         <Badge variant="destructive">Prioritaria</Badge>
+                      )}
+                      {task.recurrence && (
+                        <Badge variant="outline">
+                          {RECURRENCE_LABELS[task.recurrence]}
+                        </Badge>
                       )}
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">

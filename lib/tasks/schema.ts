@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TASK_PRIORITIES, TASK_STATUSES } from "@/lib/types";
+import { TASK_PRIORITIES, TASK_RECURRENCES, TASK_STATUSES } from "@/lib/types";
 
 const isoDateTime = z.coerce.date();
 
@@ -19,6 +19,7 @@ const taskBaseSchema = z.object({
   scheduledEnd: isoDateTime.nullish(),
   deadline: isoDateTime.nullish(),
   priority: z.enum(TASK_PRIORITIES).default("MEDIUM"),
+  recurrence: z.enum(TASK_RECURRENCES).nullish(),
 });
 
 export const createTaskSchema = taskBaseSchema.refine(

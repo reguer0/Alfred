@@ -7,6 +7,9 @@ export type EventStatus = (typeof EVENT_STATUSES)[number];
 export const TASK_PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 
+export const TASK_RECURRENCES = ["DAILY", "WEEKLY", "MONTHLY"] as const;
+export type TaskRecurrence = (typeof TASK_RECURRENCES)[number];
+
 export const NOTIFICATION_TYPES = [
   "BEFORE_START",
   "TIME_REMAINING",
@@ -60,6 +63,7 @@ export interface Task {
   scheduledEnd: string | null;
   deadline: string | null;
   priority: TaskPriority;
+  recurrence: TaskRecurrence | null;
   createdAt: string;
   completedAt: string | null;
   cancelledAt: string | null;
