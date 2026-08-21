@@ -27,7 +27,7 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 - [x] Página de login (email + contraseña, registro incluido)
 - [x] Callback de auth (`/auth/callback`) y logout (acción en sidebar)
 - [x] Proteger rutas del dashboard (redirigir a login si no hay sesión)
-- [ ] Vincular `chat_id` de Telegram al usuario autenticado
+- [x] Vincular `chat_id` de Telegram al usuario autenticado
 
 ### Lógica de negocio
 - [x] Servicios/repositorios de tasks y events (`lib/tasks/service.ts`, `lib/events/service.ts`)
