@@ -1,24 +1,29 @@
 import type { Metadata } from "next";
 
+import { SettingsForm } from "@/components/settings/settings-form";
+import { requireUser } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
+import { getSettings } from "@/lib/settings/service";
+
 export const metadata: Metadata = {
   title: "Configuración",
 };
 
-export default function ConfiguracionPage() {
+export default async function ConfiguracionPage() {
+  const user = await requireUser();
+  const supabase = await createClient();
+  const settings = await getSettings(supabase, user.id);
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Configuración</h1>
         <p className="text-sm text-muted-foreground">
-          Zona horaria, Daily Briefing, Evening Review y notificaciones.
+          Zona horaria, Daily Briefing y Evening Review.
         </p>
       </div>
 
-      {/* TODO (MVP 1): formulario de user_settings (timezone, briefing y review)
-          (guia.txt §20 y §22). */}
-      <div className="flex h-96 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
-        La configuración llegará en el MVP 1.
-      </div>
+      <SettingsForm initial={settings} />
     </div>
   );
 }

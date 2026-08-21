@@ -65,7 +65,7 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 - [ ] Recalcular jobs al mover/posponer (cancelar antiguos → crear nuevos) (§17)
 
 ### Configuración (§20)
-- [ ] Página de configuración funcional: timezone, Daily Briefing on/off + hora, Evening Review on/off + hora
+- [x] Página de configuración funcional: timezone, Daily Briefing on/off + hora, Evening Review on/off + hora
 
 ---
 
