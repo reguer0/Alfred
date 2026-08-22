@@ -23,6 +23,7 @@ export interface Database {
           evening_review_time: string;
           telegram_chat_id: string | null;
           telegram_link_code: string | null;
+          telegram_link_expires_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -35,6 +36,7 @@ export interface Database {
           evening_review_time?: string;
           telegram_chat_id?: string | null;
           telegram_link_code?: string | null;
+          telegram_link_expires_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };

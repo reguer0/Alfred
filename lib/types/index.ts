@@ -1,6 +1,8 @@
 export const TASK_STATUSES = ["PENDING", "IN_PROGRESS", "COMPLETED", "CANCELLED"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+export const ACTIVE_TASK_STATUSES = ["PENDING", "IN_PROGRESS"] as const;
+
 export const EVENT_STATUSES = ["CONFIRMED", "CANCELLED"] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
 
@@ -36,6 +38,7 @@ export const ACTIVITY_ACTIONS = [
   "TASK_MOVED",
   "TASK_OVERDUE",
   "TASK_UPDATED",
+  "TASK_DELETED",
   "EVENT_CREATED",
   "EVENT_CANCELLED",
   "EVENT_UPDATED",

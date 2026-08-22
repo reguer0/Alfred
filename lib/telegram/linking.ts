@@ -1,6 +1,7 @@
 import type { Db } from "@/lib/supabase/types";
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const CODE_TTL_MINUTES = 15;
 
 function randomCode(length = 6): string {
   const bytes = crypto.getRandomValues(new Uint8Array(length));
@@ -9,10 +10,15 @@ function randomCode(length = 6): string {
 
 export async function generateLinkCode(db: Db, userId: string): Promise<string> {
   const code = randomCode();
+  const expiresAt = new Date(Date.now() + CODE_TTL_MINUTES * 60_000).toISOString();
 
   const { error } = await db
     .from("user_settings")
-    .update({ telegram_link_code: code, updated_at: new Date().toISOString() })
+    .update({
+      telegram_link_code: code,
+      telegram_link_expires_at: expiresAt,
+      updated_at: new Date().toISOString(),
+    })
     .eq("user_id", userId);
 
   if (error) {
@@ -37,6 +43,7 @@ export async function linkChatByCode(
     .from("user_settings")
     .select("user_id")
     .eq("telegram_link_code", normalized)
+    .gt("telegram_link_expires_at", new Date().toISOString())
     .maybeSingle();
 
   if (findError) {

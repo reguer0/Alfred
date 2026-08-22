@@ -10,11 +10,8 @@ import {
   type UpdateEventInput,
 } from "@/lib/events/schema";
 import type { Event } from "@/lib/types";
+import { toIsoOrNull as toDate } from "@/lib/utils/date";
 import type { Database } from "@/lib/types/database";
-
-function toDate(value: Date | string | null | undefined): string | null {
-  return value ? new Date(value).toISOString() : null;
-}
 
 export async function listEvents(
   db: Db,

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dayRangeInTz, localNaiveToUtcIso, startOfWeek } from "@/lib/utils/date";
+import {
+  addDays,
+  civilDateKey,
+  dayRangeInTz,
+  localNaiveToUtcIso,
+  startOfWeek,
+} from "@/lib/utils/date";
 
 describe("localNaiveToUtcIso", () => {
   it("convierte hora de invierno (CET, UTC+1)", () => {
@@ -32,9 +38,14 @@ describe("dayRangeInTz", () => {
 
 describe("startOfWeek", () => {
   it("empieza en lunes aunque la semana empiece en domingo", () => {
-    // 2026-08-23 es domingo; su semana empieca el lunes 17.
+    // 2026-08-23 es domingo; su semana empieca el lunes 17 (hora local).
     const monday = startOfWeek(new Date("2026-08-23T12:00:00Z"));
-    expect(monday.toISOString().slice(0, 10)).toBe(addDays(monday, 0).toISOString().slice(0, 10));
-    expect(monday.getUTCDay()).toBe(1);
+    expect(civilDateKey(monday)).toBe("2026-08-17");
+    expect(civilDateKey(addDays(monday, 1))).toBe("2026-08-18");
+  });
+
+  it("empieza en lunes cuando hoy es miércoles", () => {
+    const monday = startOfWeek(new Date("2026-08-19T10:00:00Z"));
+    expect(civilDateKey(monday)).toBe("2026-08-17");
   });
 });

@@ -1,6 +1,7 @@
 import { listEvents } from "@/lib/events/service";
 import { listTasks } from "@/lib/tasks/service";
 import { sendMessage } from "@/lib/telegram/api";
+import { describeDurationLong } from "@/lib/utils/duration";
 import type { Db } from "@/lib/supabase/types";
 import type { Database } from "@/lib/types/database";
 
@@ -10,6 +11,7 @@ type NotificationInsert = Database["public"]["Tables"]["notifications"]["Insert"
 const TASK_BEFORE_START_MIN = 10;
 const TIME_REMAINING_MIN = 15;
 const DEADLINE_WINDOW_MIN = 30;
+const UNIQUE_VIOLATION = "23505";
 
 interface LinkedUser {
   userId: string;
@@ -81,19 +83,17 @@ async function alreadyNotified(
 async function recordNotification(
   db: Db,
   insert: NotificationInsert
-): Promise<void> {
+): Promise<boolean> {
   const { error } = await db.from("notifications").insert(insert);
+
+  if (error?.code === UNIQUE_VIOLATION) {
+    return false;
+  }
   if (error) {
     throw new Error(error.message);
   }
-}
 
-function describeMinutes(total: number): string {
-  const hours = Math.floor(total / 60);
-  const minutes = Math.round(total % 60);
-  if (hours === 0) return `${minutes} minutos`;
-  if (minutes === 0) return `${hours} horas`;
-  return `${hours} h ${minutes} min`;
+  return true;
 }
 
 async function collectTaskMessages(
@@ -122,7 +122,7 @@ async function collectTaskMessages(
           taskId: task.id,
           text:
             untilStart > 0
-              ? `En ${describeMinutes(untilStart)} tienes ${task.title}.`
+              ? `En ${describeDurationLong(untilStart)} tienes ${task.title}.`
               : `Toca empezar: ${task.title}.`,
         });
       }
@@ -140,7 +140,7 @@ async function collectTaskMessages(
         messages.push({
           type: "TIME_REMAINING",
           taskId: task.id,
-          text: `Te quedan ${describeMinutes(remaining)} para terminar ${task.title}.`,
+          text: `Te quedan ${describeDurationLong(remaining)} para terminar ${task.title}.`,
         });
       }
     }
@@ -157,7 +157,7 @@ async function collectTaskMessages(
         messages.push({
           type: "DEADLINE",
           taskId: task.id,
-          text: `Tu deadline de ${task.title} es en ${describeMinutes(untilDeadline)}.`,
+          text: `Tu deadline de ${task.title} es en ${describeDurationLong(untilDeadline)}.`,
         });
       }
     }
@@ -174,7 +174,7 @@ async function collectTaskMessages(
         messages.push({
           type: "OVERDUE",
           taskId: task.id,
-          text: `${task.title} debería haber terminado hace ${describeMinutes(overdueMin)}. ¿La completas, la mueves o la cancelas?`,
+          text: `${task.title} debería haber terminado hace ${describeDurationLong(overdueMin)}. ¿La completas, la mueves o la cancelas?`,
         });
       }
     }
@@ -212,7 +212,7 @@ async function collectEventMessages(
       messages.push({
         type: "BEFORE_START",
         eventId: event.id,
-        text: `En ${describeMinutes(untilStart)} tienes ${event.title}.`,
+        text: `En ${describeDurationLong(untilStart)} tienes ${event.title}.`,
       });
     }
   }
@@ -232,7 +232,7 @@ async function deliver(
     try {
       await sendMessage(user.chatId, message.text);
 
-      await recordNotification(db, {
+      const recorded = await recordNotification(db, {
         user_id: user.userId,
         task_id: message.taskId ?? null,
         event_id: message.eventId ?? null,
@@ -243,7 +243,9 @@ async function deliver(
         channel: "TELEGRAM",
       });
 
-      sent += 1;
+      if (recorded) {
+        sent += 1;
+      }
     } catch (cause) {
       console.error(`no se pudo enviar a ${user.chatId}:`, cause);
 
@@ -294,8 +296,10 @@ export function isDailyTimeMatch(timezone: string, targetTime: string, now: Date
     timeZone: timezone,
   }).formatToParts(now);
 
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  const current = `${get("hour")}:${get("minute")}`;
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const currentMinutes = get("hour") * 60 + get("minute");
+  const [h, m] = targetTime.slice(0, 5).split(":").map(Number);
+  const targetMinutes = h * 60 + m;
 
-  return current === targetTime.slice(0, 5);
+  return currentMinutes >= targetMinutes;
 }

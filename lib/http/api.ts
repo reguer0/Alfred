@@ -3,8 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import type { Db } from "@/lib/supabase/types";
 import { BadRequestError, NotFoundError } from "@/lib/http/errors";
 
-export function jsonOk(data: unknown, status = 200) {
-  return Response.json({ data }, { status });
+export async function jsonOk(data: unknown | Promise<unknown>, status = 200) {
+  return Response.json({ data: await data }, { status });
 }
 
 export function jsonError(status: number, message: string, details?: unknown) {

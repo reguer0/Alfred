@@ -1,3 +1,4 @@
+import { ACTIVE_TASK_STATUSES } from "@/lib/types";
 import type { Event, Task } from "@/lib/types";
 
 export interface CurrentTaskInfo {
@@ -23,11 +24,9 @@ export interface HoyState {
   estimatedMinutesLeft: number;
 }
 
-const ACTIVE_STATUSES = ["PENDING", "IN_PROGRESS"];
-
 function isOverdue(task: Task, now: Date): boolean {
   return (
-    ACTIVE_STATUSES.includes(task.status) &&
+    (ACTIVE_TASK_STATUSES as readonly string[]).includes(task.status) &&
     task.deadline !== null &&
     new Date(task.deadline) < now
   );
@@ -55,7 +54,9 @@ function toTimelineItem(item: Task | Event): TimelineItem {
 }
 
 export function computeHoyState(tasks: Task[], events: Event[], now: Date): HoyState {
-  const activeTasks = tasks.filter((task) => ACTIVE_STATUSES.includes(task.status));
+  const activeTasks = tasks.filter((task) =>
+    (ACTIVE_TASK_STATUSES as readonly string[]).includes(task.status)
+  );
 
   const currentEntry = activeTasks
     .filter(

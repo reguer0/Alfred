@@ -10,6 +10,7 @@ import { parseIntoIntent } from "@/lib/ai/parser";
 import type { Intent } from "@/lib/telegram/intents";
 import { getLinkedUserId, linkChatByCode } from "@/lib/telegram/linking";
 import { civilDateKeyIn, dayRangeInTz, localNaiveToUtcIso } from "@/lib/utils/date";
+import { describeDuration } from "@/lib/utils/duration";
 import type { Db } from "@/lib/supabase/types";
 import type { Event, Task } from "@/lib/types";
 
@@ -388,13 +389,4 @@ function formatTimeIn(iso: string, timezone: string): string {
 
 function describeMinutes(minutes: number | null): string {
   return minutes ? ` — ${describeDuration(minutes)}` : "";
-}
-
-function describeDuration(totalMinutes: number): string {
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-
-  if (hours === 0) return `${minutes} min`;
-  if (minutes === 0) return `${hours} h`;
-  return `${hours} h ${minutes} min`;
 }

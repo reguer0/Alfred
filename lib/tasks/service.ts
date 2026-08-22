@@ -10,13 +10,12 @@ import {
   type TaskListQuery,
   type UpdateTaskInput,
 } from "@/lib/tasks/schema";
-import type { Task } from "@/lib/types";
+import { ACTIVE_TASK_STATUSES, type Task, type TaskRecurrence } from "@/lib/types";
+import { toIsoOrNull } from "@/lib/utils/date";
 import type { Database } from "@/lib/types/database";
 
-const ACTIVE_STATUSES = ["PENDING", "IN_PROGRESS"] as const;
-
 function toDate(value: Date | string | null | undefined): string | null {
-  return value ? new Date(value).toISOString() : null;
+  return toIsoOrNull(value);
 }
 
 export async function listTasks(
@@ -31,7 +30,7 @@ export async function listTasks(
   }
   if (filters.overdue) {
     query = query
-      .in("status", [...ACTIVE_STATUSES])
+      .in("status", [...ACTIVE_TASK_STATUSES])
       .not("deadline", "is", null)
       .lt("deadline", new Date().toISOString());
   }
@@ -114,7 +113,6 @@ export async function updateTask(
   patch: UpdateTaskInput
 ): Promise<Task> {
   const current = await getTask(db, userId, id);
-  const parsedId = taskIdSchema.parse(id);
 
   const updates: Database["public"]["Tables"]["tasks"]["Update"] = {};
   if (patch.title !== undefined) updates.title = patch.title;
@@ -135,7 +133,7 @@ export async function updateTask(
   const { data, error } = await db
     .from("tasks")
     .update(updates)
-    .eq("id", parsedId)
+    .eq("id", current.id)
     .select("*")
     .single();
 
@@ -181,16 +179,22 @@ export async function completeTask(
   await cancelPendingNotifications(db, { taskId: current.id });
   await logActivity(db, { userId, action: "TASK_COMPLETED", taskId: current.id });
 
-  if (data.recurrence && data.scheduled_start) {
-    await createNextRecurrence(db, userId, rowToTask(data));
+  const completed = rowToTask(data);
+  const { recurrence, scheduledStart } = completed;
+  if (recurrence && scheduledStart) {
+    await createNextRecurrence(db, userId, { ...completed, recurrence, scheduledStart });
   }
 
-  return rowToTask(data);
+  return completed;
 }
 
 type Recurrence = NonNullable<UpdateTaskInput["recurrence"]>;
 
-function advanceOccurrence(from: Date, recurrence: Recurrence): Date {
+export function daysInMonth(year: number, monthIndex: number): number {
+  return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+}
+
+export function advanceOccurrence(from: Date, recurrence: Recurrence): Date {
   const next = new Date(from);
 
   if (recurrence === "DAILY") {
@@ -198,9 +202,10 @@ function advanceOccurrence(from: Date, recurrence: Recurrence): Date {
   } else if (recurrence === "WEEKLY") {
     next.setUTCDate(next.getUTCDate() + 7);
   } else {
-    const targetMonth = next.getUTCMonth() + 1;
+    const dayOfMonth = next.getUTCDate();
     next.setUTCDate(1);
-    next.setUTCMonth(targetMonth);
+    next.setUTCMonth(next.getUTCMonth() + 1);
+    next.setUTCDate(Math.min(dayOfMonth, daysInMonth(next.getUTCFullYear(), next.getUTCMonth())));
   }
 
   return next;
@@ -209,12 +214,12 @@ function advanceOccurrence(from: Date, recurrence: Recurrence): Date {
 async function createNextRecurrence(
   db: Db,
   userId: string,
-  completed: Task
+  completed: Task & { scheduledStart: string; recurrence: TaskRecurrence }
 ): Promise<void> {
-  const start = new Date(completed.scheduledStart as string);
+  const start = new Date(completed.scheduledStart);
   let nextStart = start;
   do {
-    nextStart = advanceOccurrence(nextStart, completed.recurrence as Recurrence);
+    nextStart = advanceOccurrence(nextStart, completed.recurrence);
   } while (nextStart.getTime() <= Date.now());
 
   const durationMs =
@@ -317,7 +322,6 @@ async function reschedule(
   action: "postpone" | "move"
 ): Promise<Task> {
   const current = await getTask(db, userId, id);
-  const parsedId = taskIdSchema.parse(id);
 
   let newStart: Date;
   let newEnd: Date | null = null;
@@ -366,7 +370,7 @@ async function reschedule(
       scheduled_start: newStart.toISOString(),
       scheduled_end: newEnd ? newEnd.toISOString() : null,
     })
-    .eq("id", parsedId)
+    .eq("id", current.id)
     .select("*")
     .single();
 
@@ -434,4 +438,11 @@ export async function deleteTask(db: Db, userId: string, id: string): Promise<vo
   if (error) {
     throw new Error(error.message);
   }
+
+  await cancelPendingNotifications(db, { taskId: current.id });
+  await logActivity(db, {
+    userId,
+    action: "TASK_DELETED",
+    metadata: { title: current.title },
+  });
 }

@@ -38,6 +38,10 @@ function civilTimeFormatterIn(tz: string): Intl.DateTimeFormat {
   });
 }
 
+export function toIsoOrNull(value: Date | string | null | undefined): string | null {
+  return value ? new Date(value).toISOString() : null;
+}
+
 export function formatTime(iso: string): string {
   return timeFormatter.format(new Date(iso));
 }
@@ -55,17 +59,28 @@ export function civilDateKey(iso: string | Date): string {
   return civilFormatter.format(new Date(iso));
 }
 
+function civilWeekdayFormatterIn(tz: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: tz });
+}
+
+const WEEKDAY_INDEX: Record<string, number> = {
+  Mon: 0,
+  Tue: 1,
+  Wed: 2,
+  Thu: 3,
+  Fri: 4,
+  Sat: 5,
+  Sun: 6,
+};
+
 function tzOffsetMsIn(date: Date, tz: string): number {
-  const parts = civilTimeFormatterIn(tz).formatToParts(date);
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
-  const asUtc = Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate(),
-    get("hour") % 24,
-    get("minute"),
-    0
-  );
+  const [y, m, d] = civilFormatterIn(tz)
+    .format(date)
+    .split("-")
+    .map(Number);
+  const timeParts = civilTimeFormatterIn(tz).formatToParts(date);
+  const get = (type: string) => Number(timeParts.find((p) => p.type === type)?.value ?? 0);
+  const asUtc = Date.UTC(y, m - 1, d, get("hour") % 24, get("minute"), 0);
   return asUtc - date.getTime();
 }
 
@@ -88,7 +103,8 @@ export function addDays(date: Date, days: number): Date {
 
 export function startOfWeek(date: Date): Date {
   const dayStart = zonedStartOfDay(date);
-  const weekday = (dayStart.getUTCDay() + 6) % 7;
+  const weekdayName = civilWeekdayFormatterIn(DISPLAY_TIMEZONE).format(dayStart);
+  const weekday = WEEKDAY_INDEX[weekdayName] ?? 0;
   return addDays(dayStart, -weekday);
 }
 

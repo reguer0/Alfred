@@ -11,7 +11,10 @@ import {
   dayRangeInTz,
   formatTime,
 } from "@/lib/utils/date";
+import { describeDuration } from "@/lib/utils/duration";
 import type { Db } from "@/lib/supabase/types";
+
+const UNIQUE_VIOLATION = "23505";
 
 async function wasReportSentToday(
   db: Db,
@@ -41,7 +44,7 @@ async function recordReport(
   type: "DAILY_BRIEFING" | "EVENING_REVIEW"
 ): Promise<void> {
   const now = new Date();
-  await db.from("notifications").insert({
+  const { error } = await db.from("notifications").insert({
     user_id: userId,
     type,
     scheduled_at: now.toISOString(),
@@ -49,6 +52,10 @@ async function recordReport(
     status: "SENT",
     channel: "TELEGRAM",
   });
+
+  if (error && error.code !== UNIQUE_VIOLATION) {
+    throw new Error(error.message);
+  }
 }
 
 /**
@@ -95,14 +102,6 @@ export async function dispatchScheduledReports(
   }
 
   return { briefings, reviews };
-}
-
-function describeDuration(totalMinutes: number): string {
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = Math.round(totalMinutes % 60);
-  if (hours === 0) return `${minutes} min`;
-  if (minutes === 0) return `${hours} h`;
-  return `${hours} h ${minutes} min`;
 }
 
 export async function buildDailyBriefing(

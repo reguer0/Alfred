@@ -24,7 +24,7 @@ describe("intentSchema", () => {
       action: "cancel_item",
       titleHint: "reunión con Carlos",
     });
-    expect(intent.itemType).toBe("any");
+    expect(intent).toMatchObject({ action: "cancel_item", itemType: "any" });
   });
 
   it("rechaza títulos vacíos", () => {

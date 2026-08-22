@@ -1,4 +1,5 @@
 import { civilDateKeyIn, startOfWeek, addDays } from "@/lib/utils/date";
+import { ACTIVE_TASK_STATUSES } from "@/lib/types";
 import type { Task } from "@/lib/types";
 
 export interface WeekDayStat {
@@ -27,11 +28,9 @@ export interface StatsSummary {
 
 const ACCURACY_TOLERANCE = 0.25;
 
-const ACTIVE_STATUSES = ["PENDING", "IN_PROGRESS"];
-
 function isOverdue(task: Task, now: Date): boolean {
   return (
-    ACTIVE_STATUSES.includes(task.status) &&
+    (ACTIVE_TASK_STATUSES as readonly string[]).includes(task.status) &&
     task.deadline !== null &&
     new Date(task.deadline) < now
   );

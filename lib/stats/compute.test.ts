@@ -76,7 +76,7 @@ describe("computeStats", () => {
   });
 
   it("sin datos reales no inventa precisión", () => {
-    const stats = computeStats([makeTask()], NOW, "Europe/Madrid");
+    const stats = computeStats([makeTask({})], NOW, "Europe/Madrid");
     expect(stats.accuracy).toBeNull();
     expect(stats.realMinutes).toBeNull();
   });
