@@ -2,13 +2,15 @@ import { listEvents } from "@/lib/events/service";
 import { listTasks } from "@/lib/tasks/service";
 import { sendMessage } from "@/lib/telegram/api";
 import { describeDurationLong } from "@/lib/utils/duration";
+import { buildRescheduleProposal, formatClock } from "@/lib/scheduling/propose";
+import { savePendingProposal } from "@/lib/settings/service";
 import type { Db } from "@/lib/supabase/types";
 import type { Database } from "@/lib/types/database";
 
 type NotificationType = Database["public"]["Tables"]["notifications"]["Row"]["type"];
 type NotificationInsert = Database["public"]["Tables"]["notifications"]["Insert"];
 
-const TASK_BEFORE_START_MIN = 10;
+const TASK_BEFORE_START_MIN = 5;
 const TIME_REMAINING_MIN = 15;
 const DEADLINE_WINDOW_MIN = 30;
 const UNIQUE_VIOLATION = "23505";
@@ -122,8 +124,8 @@ async function collectTaskMessages(
           taskId: task.id,
           text:
             untilStart > 0
-              ? `En ${describeDurationLong(untilStart)} tienes ${task.title}.`
-              : `Toca empezar: ${task.title}.`,
+              ? `En ${describeDurationLong(untilStart)} empieza "${task.title}". ¿La vas a hacer? Di "ponla en progreso", "pásala a otra hora" o "cancela la tarea".`
+              : `Toca empezar: "${task.title}". ¿La empiezas? Di "ponla en progreso", "pásala a otra hora" o "cancela la tarea".`,
         });
       }
     }
@@ -171,10 +173,22 @@ async function collectTaskMessages(
         overdueMin < 12 * 60 &&
         !(await alreadyNotified(db, user.userId, "OVERDUE", dedupeSince, task.id))
       ) {
+        const proposal = await buildRescheduleProposal({
+          db,
+          userId: user.userId,
+          timezone: user.timezone,
+          eveningReviewTime: user.eveningReviewTime,
+          task,
+          now,
+          saveProposal: (value) => savePendingProposal(db, user.userId, value),
+        });
         messages.push({
           type: "OVERDUE",
           taskId: task.id,
-          text: `${task.title} debería haber terminado hace ${describeDurationLong(overdueMin)}. ¿La completas, la mueves o la cancelas?`,
+          text: `"${task.title}" se quedó sin hacer (terminaba a las ${formatClock(
+            task.scheduledEnd,
+            user.timezone
+          )}). ${proposal}`,
         });
       }
     }

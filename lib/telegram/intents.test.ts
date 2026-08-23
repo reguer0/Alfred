@@ -8,6 +8,7 @@ describe("intentSchema", () => {
       title: "Estudiar",
       scheduledStart: "2026-08-22T18:00",
       estimatedMinutes: 60,
+      priority: "HIGH",
     });
 
     expect(intent.action).toBe("create_task");
@@ -19,12 +20,56 @@ describe("intentSchema", () => {
     ).not.toThrow();
   });
 
-  it("cancel_item aplica 'any' por defecto", () => {
+  it("delete_task aplica 'task' por defecto", () => {
     const intent = intentSchema.parse({
-      action: "cancel_item",
-      titleHint: "reunión con Carlos",
+      action: "delete_task",
+      titleHint: "gimnasio",
     });
-    expect(intent).toMatchObject({ action: "cancel_item", itemType: "any" });
+    expect(intent).toMatchObject({ action: "delete_task", itemType: "task" });
+  });
+
+  it("update_task acepta cambios parciales", () => {
+    const intent = intentSchema.parse({
+      action: "update_task",
+      titleHint: "informe",
+      priority: "HIGH",
+    });
+    expect(intent).toMatchObject({ action: "update_task", priority: "HIGH" });
+  });
+
+  it("update_task sin campos a cambiar se rechaza", () => {
+    expect(() =>
+      intentSchema.parse({ action: "update_task", titleHint: "informe" })
+    ).toThrow();
+  });
+
+  it("postpone_task exige newStart", () => {
+    expect(() =>
+      intentSchema.parse({ action: "postpone_task", titleHint: "informe" })
+    ).toThrow();
+    expect(() =>
+      intentSchema.parse({
+        action: "postpone_task",
+        titleHint: "informe",
+        newStart: "2026-08-24",
+      })
+    ).not.toThrow();
+  });
+
+  it("query_tasks admite día opcional", () => {
+    const today = intentSchema.parse({ action: "query_tasks" });
+    const friday = intentSchema.parse({ action: "query_tasks", day: "2026-08-28" });
+
+    if (today.action === "query_tasks") {
+      expect(today.day ?? null).toBeNull();
+    }
+    if (friday.action === "query_tasks") {
+      expect(friday.day).toBe("2026-08-28");
+    }
+  });
+
+  it("unknown es una acción válida", () => {
+    expect(intentSchema.parse({ action: "unknown" }).action).toBe("unknown");
   });
 
   it("rechaza títulos vacíos", () => {

@@ -17,8 +17,10 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 ## MVP 1 — Núcleo
 
 ### Infraestructura
-- [x] Crear proyecto Supabase (remoto: `gyhucmxhgrxepodrlikh`)
-- [x] Aplicar migración `00001_initial_schema.sql` ✓ (tablas, RLS, trigger verificados)
+- [x] Crear proyecto Supabase (remoto: `yzxrfujqhmkpsxtmdtmp`)
+- [x] Aplicar migraciones `00001`–`00009` ✓ (tablas, RLS, trigger, acciones de activity_log,
+      realtime, políticas de settings, telegram linking, notification targets, recurrentes,
+      dedupe de notificaciones + caducidad de códigos, memoria de contexto `last_task_id`)
 - [x] Rellenar `.env.local` con credenciales reales (publishable + service role)
 - [x] Instalar y configurar Zod (`lib/auth/schemas.ts`, `lib/tasks/schema.ts`, `lib/events/schema.ts`)
 
@@ -50,10 +52,15 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 - [x] Suscripción Supabase Realtime: cambios desde Telegram reflejan sin refrescar (§25) + auto-refresh cada minuto
 
 ### Telegram Bot (§7, §12)
-- [x] Crear bot con @BotFather y registrar webhook (`@Alfred_gk_bot`; endpoint + validación por secret; en local, `scripts/telegram-dev.mjs` hace polling)
+- [x] Crear bot con @BotFather y registrar webhook (`@Alfred_mn_bot`; endpoint + validación por secret; en local, `scripts/telegram-dev.mjs` hace polling)
 - [x] Parser IA con Groq (API compatible con OpenAI; `AI_API_KEY`/`AI_BASE_URL`/`AI_MODEL`, modelo `openai/gpt-oss-120b`): mensaje → intención JSON estructurada (§28)
 - [x] Validación de la intención en backend antes de ejecutar
-- [x] Intenciones: crear tarea/reunión, consultar ("¿qué tengo hoy?", "¿qué debería estar haciendo?"), completar, mover, posponer, cancelar
+- [x] Intenciones (2026-08-23): `create_task` (prioridad/límite/descripción/recurrencia), `delete_task`,
+      `update_task` unificada (hora, duración, prioridad, estado, título), `postpone_task`, `query_tasks` (+día),
+      `query_priorities`, `query_task`, `create_event`, `unknown` como fallback honesto
+- [x] Intenciones múltiples por mensaje ("dejo X y me pongo con Y" → array de hasta 3 intenciones)
+- [x] Memoria de contexto: `last_task_id` en `user_settings` para pronombres ("ponla en progreso", "márcala completada")
+- [x] Búsqueda tolerante por título (ignora acentos, match palabra a palabra, incluye tareas no activas)
 - [x] Respuestas de confirmación con formato (✅ creado, recordatorio, etc.)
 - [x] Identificación de usuario por chat_id (código de vinculación desde Configuración)
 
@@ -63,6 +70,9 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 - [x] Job Daily Briefing según `user_settings` (hora/zona horaria) (§20)
 - [x] Envío de mensajes vía Telegram Bot API
 - [x] Recalcular jobs al mover/posponer (resuelto por diseño de escaneo: el estado se deriva de la BBDD en cada pasada) (§17)
+- [x] Pendiente local resuelto (2026-08-23): dispatcher propio sin Trigger.dev —
+      `POST /api/cron/dispatch` protegido por `CRON_SECRET` y llamado cada 60 s desde
+      `scripts/telegram-dev.mjs`; los avisos proactivos ya funcionan en desarrollo
 
 ### Configuración (§20)
 - [x] Página de configuración funcional: timezone, Daily Briefing on/off + hora, Evening Review on/off + hora
@@ -73,12 +83,25 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 
 - [x] Evening Review diario (resumen completadas/pendientes/tiempo trabajado) (§21)
 - [x] Detección de retrasos: alertas cuando una tarea supera su fin estimado (§19, §23)
-- [ ] Replanificación: "Reorganiza mi tarde" → propuesta + [Aceptar]/[Modificar], respetando reuniones fijas (§23, §24)
+- [x] Replanificación interactiva completa (2026-08-23):
+  - Propuesta persistida en `user_settings.pending_proposal` (migración `00010`);
+    el bot entiende "sí" / "no" como respuesta directa sin pasar por el parser
+  - Intent `reorganize_afternoon` ("reorganiza mi tarde"): toma la tarea atrasada
+    más urgente, busca hueco (`lib/scheduling/slots.ts` + `propose.ts`, compartido
+    con el dispatcher) y guarda la propuesta
+  - Cualquier acción posterior deja obsoleta la propuesta pendiente
+  - [ ] Partir una tarea (completa/parcial) para encajarla en huecos pequeños
 - [ ] Drag & drop avanzado en calendario con re-agendado de recordatorios
-- [ ] Estadísticas: completadas/canceladas/atrasadas, tiempo estimado vs real, productividad semanal (§30)
-- [ ] Tareas recurrentes
+- [x] Estadísticas: completadas/canceladas/atrasadas, tiempo estimado vs real, productividad semanal (§30)
+      (página `/estadisticas` + `lib/stats/compute.ts` ya operativas)
+- [~] Tareas recurrentes:
+  - [x] Backend: esquema `recurrence` (DAILY/WEEKLY/MONTHLY) + regeneración de la siguiente
+        ocurrencia al completar (`lib/tasks/service.ts`)
+  - [x] UI del dashboard: selector en formulario + badge en lista; vía Telegram:
+        crear con recurrencia y consulta funcionan
 - [ ] Integración Google Calendar
-- [ ] PWA instalable (manifest + service worker) (§31)
+- [x] PWA instalable (§31): `app/manifest.ts` + `public/sw.js` + registro en layout;
+      manifest y sw exentos de auth en `proxy.ts`
 
 ---
 
@@ -95,6 +118,6 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 ## Deuda técnica / transversal
 
 - [ ] Manejo de errores consistente en APIs y UI (estados de carga, vacío, error)
-- [ ] Tests (al menos de servicios de negocio y parser IA)
+- [~] Tests: base con Vitest (32 tests: hoy, stats, recurrence, date utils, intents del parser);
+      falta cobertura de servicios de negocio y pruebas E2E del parser contra Groq
 - [ ] Deploy en Vercel + webhooks/secretos en producción
-    

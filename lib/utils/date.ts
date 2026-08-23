@@ -125,6 +125,10 @@ export function civilDateKeyIn(date: Date, tz: string): string {
   return civilFormatterIn(tz).format(date);
 }
 
+export function civilTimeIn(date: Date, tz: string): string {
+  return civilTimeFormatterIn(tz).format(date);
+}
+
 export function localNaiveToUtcIso(localNaive: string, tz: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(localNaive.trim());
   if (!match) {

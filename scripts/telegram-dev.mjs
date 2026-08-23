@@ -32,8 +32,23 @@ const api = (method, body) =>
   fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
     method: body ? "POST" : "GET",
     headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
+    body: JSON.stringify(body),
   }).then((r) => r.json());
+
+// Sin Trigger.dev en local, este script dispara el cron de notificaciones
+// cada minuto contra el endpoint interno del dev server.
+const CRON_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET ?? "";
+setInterval(() => {
+  fetch(`${APP_URL}/api/cron/dispatch`, {
+    method: "POST",
+    headers: { "x-cron-secret": CRON_SECRET },
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (data && data.sent > 0) console.log(`[cron] ${data.sent} avisos enviados`);
+    })
+    .catch(() => undefined);
+}, 60_000);
 
 const me = await api("getMe");
 if (!me.ok) {

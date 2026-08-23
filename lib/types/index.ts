@@ -45,6 +45,13 @@ export const ACTIVITY_ACTIONS = [
 ] as const;
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
 
+export interface PendingProposal {
+  taskId: string;
+  taskTitle: string;
+  startIso: string;
+  reason: "overdue_slot" | "manual";
+}
+
 export interface UserSettings {
   userId: string;
   timezone: string;
@@ -53,6 +60,8 @@ export interface UserSettings {
   eveningReviewEnabled: boolean;
   eveningReviewTime: string;
   telegramChatId: string | null;
+  lastTaskId: string | null;
+  pendingProposal: PendingProposal | null;
 }
 
 export interface Task {

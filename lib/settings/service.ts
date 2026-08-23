@@ -1,9 +1,30 @@
 import type { Db } from "@/lib/supabase/types";
 import type { UpdateSettingsInput } from "@/lib/settings/schema";
-import type { UserSettings } from "@/lib/types";
-import type { Database } from "@/lib/types/database";
+import type { PendingProposal, UserSettings } from "@/lib/types";
+import type { Database, Json } from "@/lib/types/database";
 
 type SettingsRow = Database["public"]["Tables"]["user_settings"]["Row"];
+
+function toPendingProposal(value: Database["public"]["Tables"]["user_settings"]["Row"]["pending_proposal"]): PendingProposal | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const candidate = value as Record<string, unknown>;
+  if (
+    typeof candidate.taskId === "string" &&
+    typeof candidate.taskTitle === "string" &&
+    typeof candidate.startIso === "string"
+  ) {
+    return {
+      taskId: candidate.taskId,
+      taskTitle: candidate.taskTitle,
+      startIso: candidate.startIso,
+      reason:
+        candidate.reason === "manual" || candidate.reason === "overdue_slot"
+          ? candidate.reason
+          : "manual",
+    };
+  }
+  return null;
+}
 
 function rowToSettings(row: SettingsRow): UserSettings {
   return {
@@ -14,6 +35,8 @@ function rowToSettings(row: SettingsRow): UserSettings {
     eveningReviewEnabled: row.evening_review_enabled,
     eveningReviewTime: row.evening_review_time.slice(0, 5),
     telegramChatId: row.telegram_chat_id,
+    lastTaskId: row.last_task_id,
+    pendingProposal: toPendingProposal(row.pending_proposal),
   };
 }
 
@@ -49,6 +72,41 @@ export async function getSettings(db: Db, userId: string): Promise<UserSettings>
   }
 
   return rowToSettings(row);
+}
+
+export async function saveLastTask(
+  db: Db,
+  userId: string,
+  taskId: string | null
+): Promise<void> {
+  const { error } = await db
+    .from("user_settings")
+    .update({ last_task_id: taskId, updated_at: new Date().toISOString() })
+    .eq("user_id", userId);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function savePendingProposal(
+  db: Db,
+  userId: string,
+  proposal: PendingProposal | null
+): Promise<void> {
+  const payload = proposal === null ? null : (JSON.parse(JSON.stringify(proposal)) as Json);
+
+  const { error } = await db
+    .from("user_settings")
+    .update({
+      pending_proposal: payload,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("user_id", userId);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function updateSettings(

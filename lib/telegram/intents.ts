@@ -1,21 +1,35 @@
 import { z } from "zod";
+import { TASK_PRIORITIES, TASK_RECURRENCES, TASK_STATUSES } from "@/lib/types";
 
 const localNaive = z
   .string()
   .regex(
     /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/,
-    "Fecha esperada en formato AAAA-MM-DDTHH:MM"
+    "Fecha esperada en formato AAAA-MM-DD o AAAA-MM-DDTHH:MM"
   );
+
+const localDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha esperada en formato AAAA-MM-DD");
 
 const title = z.string().trim().min(1).max(200);
 const titleHint = z.string().trim().min(1).max(200);
 
+const minutes = z.coerce.number().int().positive().max(24 * 60);
+const priority = z.enum(TASK_PRIORITIES);
+const recurrence = z.enum(TASK_RECURRENCES);
+const status = z.enum(TASK_STATUSES);
+const itemType = z.enum(["task", "event"]).default("task");
+
 export const intentSchema = z.discriminatedUnion("action", [
+  // ── Crear ────────────────────────────────────────────────────────────────
   z.object({
     action: z.literal("create_task"),
     title,
+    description: z.string().trim().min(1).max(2000).nullish(),
     scheduledStart: localNaive.nullish(),
-    estimatedMinutes: z.coerce.number().int().positive().max(24 * 60).nullish(),
+    estimatedMinutes: minutes.nullish(),
+    deadline: localNaive.nullish(),
+    priority: priority.nullish(),
+    recurrence: recurrence.nullish(),
   }),
   z.object({
     action: z.literal("create_event"),
@@ -25,25 +39,69 @@ export const intentSchema = z.discriminatedUnion("action", [
     location: z.string().trim().max(500).nullish(),
     reminderMinutes: z.coerce.number().int().min(0).max(10080).nullish(),
   }),
-  z.object({ action: z.literal("query_today") }),
-  z.object({ action: z.literal("query_current") }),
-  z.object({ action: z.literal("complete_task"), titleHint }),
+
+  // ── Borrar ───────────────────────────────────────────────────────────────
   z.object({
-    action: z.literal("move_task"),
-    titleHint,
-    newStart: localNaive,
-    newEnd: localNaive.nullish(),
+    action: z.literal("delete_task"),
+    titleHint: titleHint.nullish(),
+    itemType,
   }),
+
+  // ── Modificar (cualquier campo de una tarea existente) ──────────────────
+  z
+    .object({
+      action: z.literal("update_task"),
+      titleHint: titleHint.nullish(),
+      itemType,
+      newTitle: title.nullish(),
+      status: status.nullish(),
+      priority: priority.nullish(),
+      estimatedMinutes: minutes.nullish(),
+      scheduledStart: localNaive.nullish(),
+      scheduledEnd: localNaive.nullish(),
+      deadline: localNaive.nullish(),
+    })
+    .refine(
+      (intent) =>
+        intent.newTitle !== undefined ||
+        intent.status !== undefined ||
+        intent.priority !== undefined ||
+        intent.estimatedMinutes !== undefined ||
+        intent.scheduledStart !== undefined ||
+        intent.scheduledEnd !== undefined ||
+        intent.deadline !== undefined,
+      { message: "Indica al menos un campo a modificar" }
+    ),
+
+  // ── Aplazar / reprogramar ───────────────────────────────────────────────
   z.object({
     action: z.literal("postpone_task"),
-    titleHint,
-    minutes: z.coerce.number().int().positive().max(24 * 60).nullish(),
+    titleHint: titleHint.nullish(),
+    newStart: localNaive,
   }),
+  z.object({ action: z.literal("reorganize_afternoon") }),
+
+  // ── Consultas ────────────────────────────────────────────────────────────
   z.object({
-    action: z.literal("cancel_item"),
-    titleHint,
-    itemType: z.enum(["task", "event", "any"]).default("any"),
+    action: z.literal("query_tasks"),
+    day: localDate.nullish(),
   }),
+  z.object({ action: z.literal("query_priorities") }),
+  z.object({ action: z.literal("query_task"), titleHint: titleHint.nullish() }),
+
+  // ── Fallback ─────────────────────────────────────────────────────────────
+  z.object({ action: z.literal("unknown") }),
 ]);
 
 export type Intent = z.infer<typeof intentSchema>;
+
+/** La IA puede responder una intención única o varias encadenadas ("...y..."). */
+export const intentsResponseSchema = z.union([
+  intentSchema,
+  z.array(intentSchema).min(1).max(3),
+]);
+
+export function normalizeIntents(response: unknown): Intent[] {
+  const parsed = intentsResponseSchema.parse(response);
+  return Array.isArray(parsed) ? parsed : [parsed];
+}

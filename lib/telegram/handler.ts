@@ -4,26 +4,49 @@ import {
   createEvent,
   listEvents,
 } from "@/lib/events/service";
-import { createTask, listTasks, runTaskAction } from "@/lib/tasks/service";
-import { getSettings } from "@/lib/settings/service";
+import {
+  createTask,
+  deleteTask,
+  listTasks,
+  moveTask,
+  runTaskAction,
+  updateTask,
+} from "@/lib/tasks/service";
+import { getSettings, saveLastTask, savePendingProposal } from "@/lib/settings/service";
+import { buildRescheduleProposal } from "@/lib/scheduling/propose";
 import { parseIntoIntent } from "@/lib/ai/parser";
 import type { Intent } from "@/lib/telegram/intents";
 import { getLinkedUserId, linkChatByCode } from "@/lib/telegram/linking";
-import { civilDateKeyIn, dayRangeInTz, localNaiveToUtcIso } from "@/lib/utils/date";
+import { civilDateKeyIn, civilTimeIn, dayRangeInTz, localNaiveToUtcIso } from "@/lib/utils/date";
 import { describeDuration } from "@/lib/utils/duration";
 import type { Db } from "@/lib/supabase/types";
-import type { Event, Task } from "@/lib/types";
+import type { Event, PendingProposal, Task, TaskPriority, TaskStatus } from "@/lib/types";
 
 const HELP_TEXT = `Puedes decirme cosas como:
 
-• "Añade estudiar mañana a las 18 durante una hora"
+Crear
+• "Añádeme hacer pecho mañana a las 18 durante una hora"
 • "Ponme reunión con Carlos mañana a las 12 y avísame 10 minutos antes"
-• "¿Qué tengo hoy?"
-• "¿Qué debería estar haciendo?"
-• "He terminado el informe"
-• "Mueve el gimnasio a las 19"
-• "Pospón el informe 30 minutos"
+
+Consultar
+• "¿Qué estoy haciendo ahora?"
+• "¿Qué tengo pendiente hoy?"
+• "¿Qué tengo el viernes?"
+• "¿Cuándo tengo previsto hacer el gimnasio?"
+
+Modificar
+• "Mueve el gimnasio a las 19:00"
+• "Pon la compra como prioridad alta"
+• "Cambia la duración del informe a 90 minutos"
+• "Márcala como completada" / "Ponla en progreso"
+• "No puedo hoy, pásalo a mañana"
+• "Reorganiza mi tarde"
+
+Eliminar
+• "Borra la tarea del gimnasio"
 • "Cancela la reunión con Carlos"`;
+
+const UNKNOWN_TEXT = `Hmm, eso se sale de lo que puedo gestionar. Puedo ayudarte con tareas y eventos: crearlos, consultarlos, modificarlos o eliminarlos. Prueba con /help para ver ejemplos.`;
 
 const LINK_INSTRUCTIONS = `Hola. Para usar Alfred necesito vincular esta cuenta con tu dashboard.
 
@@ -53,9 +76,24 @@ export async function handleTelegramMessage(
   const settings = await getSettings(db, userId);
   const now = new Date();
 
-  let intent: Intent;
+  // Respuesta corta (sí/no) a una propuesta pendiente: no pasa por el parser.
+  const pendingProposal = settings.pendingProposal;
+  if (pendingProposal) {
+    const answer = classifyShortAnswer(trimmed);
+    if (answer) {
+      return settlePendingProposal(
+        db,
+        userId,
+        pendingProposal,
+        answer,
+        settings.timezone
+      );
+    }
+  }
+
+  let intents: Intent[];
   try {
-    intent = await parseIntoIntent(trimmed, {
+    intents = await parseIntoIntent(trimmed, {
       nowIso: now.toISOString(),
       timezone: settings.timezone,
     });
@@ -65,7 +103,24 @@ export async function handleTelegramMessage(
   }
 
   try {
-    return await executeIntent(db, userId, intent, settings.timezone);
+    const replies: string[] = [];
+    for (const intent of intents) {
+      replies.push(await executeIntent(db, userId, intent, settings.timezone));
+    }
+
+    // Una acción que ya no es la consulta deja obsoleta cualquier
+    // propuesta anterior que no se haya regenerado en este turno.
+    const touchesTasks = intents.some(
+      (intent) =>
+        intent.action !== "unknown" &&
+        !intent.action.startsWith("query") &&
+        intent.action !== "reorganize_afternoon"
+    );
+    if (touchesTasks && settings.pendingProposal) {
+      await savePendingProposal(db, userId, null).catch(() => undefined);
+    }
+
+    return replies.join("\n");
   } catch (cause) {
     console.error("intent error:", cause);
     return cause instanceof Error && cause.message
@@ -74,8 +129,97 @@ export async function handleTelegramMessage(
   }
 }
 
-async function handleStart(db: Db, chatId: number, text: string): Promise<string> {
-  const code = text.split(/\s+/)[1];
+// ─── Propuestas de replanificación ──────────────────────────────────────────
+
+const AFFIRMATIVE_WORDS = new Set([
+  "si", "vale", "ok", "okay", "dale", "hecho", "vamos",
+  "claro", "perfecto", "genial", "hazlo", "adelante",
+]);
+
+function classifyShortAnswer(text: string): "yes" | "no" | null {
+  const clean = normalizeText(text)
+    .replace(/[^\p{L}\s]/gu, "")
+    .trim();
+  const words = clean.split(/\s+/).filter(Boolean);
+
+  if (words.length === 0 || words.length > 3) return null;
+  if (words.every((word) => AFFIRMATIVE_WORDS.has(word))) return "yes";
+  if (/^(ahora |todavia |por ahora )*no(p)?$/.test(clean)) return "no";
+
+  return null;
+}
+
+async function settlePendingProposal(
+  db: Db,
+  userId: string,
+  proposal: PendingProposal,
+  answer: "yes" | "no",
+  timezone: string
+): Promise<string> {
+  await savePendingProposal(db, userId, null);
+
+  if (answer === "no") {
+    return `Vale, "${proposal.taskTitle}" se queda como está. Dime qué hacemos: otra hora ("ponla a las 17"), mañana o cancelarla.`;
+  }
+
+  try {
+    const moved = await runTaskAction(db, userId, proposal.taskId, {
+      action: "move",
+      newStart: new Date(proposal.startIso),
+    });
+    await rememberTask(db, userId, moved.id);
+    return `"${moved.title}" colocada ${describeInstant(moved.scheduledStart, timezone)}.`;
+  } catch {
+    return `Ya no encuentro la tarea "${proposal.taskTitle}". Seguramente se eliminó.`;
+  }
+}
+
+async function reorganizeAfternoonReply(
+  db: Db,
+  userId: string,
+  timezone: string
+): Promise<string> {
+  const now = new Date();
+  const [tasks, settings] = await Promise.all([
+    listTasks(db, userId),
+    getSettings(db, userId),
+  ]);
+
+  const overdue = tasks
+    .filter(
+      (task) =>
+        isActiveTask(task) &&
+        task.scheduledEnd &&
+        Date.parse(task.scheduledEnd) <= now.getTime()
+    )
+    .sort(
+      (a, b) =>
+        compareOptional(a.deadline, b.deadline) ||
+        compareOptional(a.scheduledEnd, b.scheduledEnd)
+    );
+
+  if (overdue.length === 0) {
+    return "No tienes nada atrasado que reorganizar. Vas al día.";
+  }
+
+  const first = overdue[0];
+  const proposal = await buildRescheduleProposal({
+    db,
+    userId,
+    timezone,
+    eveningReviewTime: settings.eveningReviewTime,
+    task: first,
+    now,
+    saveProposal: (value) => savePendingProposal(db, userId, value),
+  });
+
+  const extra =
+    overdue.length > 1 ? ` (${overdue.length - 1} más en cola)` : "";
+
+  return `"${first.title}" está atrasada${extra}. ${proposal}`;
+}
+
+async function handleStart(db: Db, chatId: number, text: string): Promise<string> {  const code = text.split(/\s+/)[1];
 
   if (!code) {
     return LINK_INSTRUCTIONS;
@@ -101,26 +245,26 @@ async function executeIntent(
       return createTaskReply(db, userId, intent, timezone);
     case "create_event":
       return createEventReply(db, userId, intent, timezone);
-    case "query_today":
-      return queryTodayReply(db, userId, timezone);
-    case "query_current":
-      return queryCurrentReply(db, userId, timezone);
-    case "complete_task":
-      return completeTaskReply(db, userId, intent.titleHint);
-    case "move_task":
-      return moveTaskReply(db, userId, intent, timezone);
+    case "delete_task":
+      return deleteItemReply(db, userId, intent.titleHint, intent.itemType);
+    case "update_task":
+      return updateItemReply(db, userId, intent, timezone);
     case "postpone_task":
-      return postponeTaskReply(
-        db,
-        userId,
-        intent.titleHint,
-        intent.minutes ?? 30,
-        timezone
-      );
-    case "cancel_item":
-      return cancelItemReply(db, userId, intent.titleHint, intent.itemType);
+      return postponeTaskReply(db, userId, intent.titleHint, intent.newStart, timezone);
+    case "reorganize_afternoon":
+      return reorganizeAfternoonReply(db, userId, timezone);
+    case "query_tasks":
+      return queryTasksReply(db, userId, timezone, intent.day ?? null);
+    case "query_priorities":
+      return queryPrioritiesReply(db, userId, timezone);
+    case "query_task":
+      return queryTaskReply(db, userId, intent.titleHint, timezone);
+    case "unknown":
+      return UNKNOWN_TEXT;
   }
 }
+
+// ─── Crear ──────────────────────────────────────────────────────────────────
 
 async function createTaskReply(
   db: Db,
@@ -142,14 +286,32 @@ async function createTaskReply(
   const task = await createTask(db, userId, {
     title: intent.title,
     status: "PENDING",
-    priority: "MEDIUM",
+    priority: intent.priority ?? "MEDIUM",
+    description: intent.description ?? null,
     estimatedMinutes: intent.estimatedMinutes ?? null,
     scheduledStart: scheduledStart ? new Date(scheduledStart) : null,
     scheduledEnd: scheduledEnd ? new Date(scheduledEnd) : null,
+    deadline: intent.deadline ? new Date(localNaiveToUtcIso(intent.deadline, timezone)) : null,
+    recurrence: intent.recurrence ?? null,
   });
+  await rememberTask(db, userId, task.id);
 
-  const when = task.scheduledStart ? ` para el ${describeInstant(task.scheduledStart, timezone)}` : "";
-  return `Tarea "${task.title}" creada${when}.`;
+  const details: string[] = [];
+  if (task.scheduledStart) {
+    details.push(`para ${describeInstant(task.scheduledStart, timezone)}`);
+  }
+  if (task.deadline) {
+    details.push(`límite ${describeInstant(task.deadline, timezone)}`);
+  }
+  if (intent.priority && intent.priority !== "MEDIUM") {
+    details.push(`prioridad ${PRIORITY_LABELS[intent.priority]}`);
+  }
+  if (task.recurrence) {
+    details.push(`se repite ${RECURRENCE_LABELS[task.recurrence]}`);
+  }
+
+  const suffix = details.length > 0 ? ` ${details.join(", ")}` : "";
+  return `Tarea "${task.title}" creada${suffix}.`;
 }
 
 async function createEventReply(
@@ -174,11 +336,223 @@ async function createEventReply(
   return `Evento "${event.title}" creado para ${describeInstant(event.startAt, timezone)}.`;
 }
 
-async function queryTodayReply(
+// ─── Eliminar ───────────────────────────────────────────────────────────────
+
+async function deleteItemReply(
   db: Db,
   userId: string,
+  hint: string | null | undefined,
+  itemType: "task" | "event"
+): Promise<string> {
+  const cleanHint = hint?.trim() ?? "";
+  if (cleanHint.length < 3) {
+    return ASK_WHICH_ITEM;
+  }
+
+  if (itemType !== "event") {
+    const task =
+      cleanHint.length >= 3
+        ? await findTaskByHint(db, userId, cleanHint)
+        : await resolveTargetTask(db, userId, null);
+    if (task) {
+      await deleteTask(db, userId, task.id);
+      return `Eliminada la tarea: ${task.title}`;
+    }
+    if (itemType === "task") {
+      return cleanHint.length >= 3
+        ? `No encuentro ninguna tarea que coincida con "${cleanHint}".`
+        : ASK_WHICH_ITEM;
+    }
+  }
+
+  const event = await findEventByHint(db, userId, cleanHint);
+  if (event) {
+    await cancelEvent(db, userId, event.id);
+    return `Eliminado el evento: ${event.title}`;
+  }
+
+  return `No encuentro nada que coincida con "${cleanHint}".`;
+}
+
+// ─── Modificar ──────────────────────────────────────────────────────────────
+
+async function updateItemReply(
+  db: Db,
+  userId: string,
+  intent: Extract<Intent, { action: "update_task" }>,
   timezone: string
 ): Promise<string> {
+  if (intent.itemType === "event") {
+    return updateEventReply(db, userId, intent);
+  }
+
+  const current = await resolveTargetTask(db, userId, intent.titleHint);
+  if (!current) {
+    return intent.titleHint && intent.titleHint.trim().length >= 3
+      ? `No encuentro ninguna tarea que coincida con "${intent.titleHint.trim()}".`
+      : ASK_WHICH_ITEM;
+  }
+  await rememberTask(db, userId, current.id);
+
+  let updated = current;
+  const changes: string[] = [];
+
+  // Cambios de estado con sus efectos especiales (timestamps, notificaciones…).
+  if (intent.status && intent.status !== current.status) {
+    if (intent.status === "COMPLETED") {
+      updated = await runTaskAction(db, userId, updated.id, { action: "complete" });
+      changes.push("completada");
+    } else if (intent.status === "CANCELLED") {
+      updated = await runTaskAction(db, userId, updated.id, { action: "cancel" });
+      changes.push("cancelada");
+    } else if (intent.status === "IN_PROGRESS") {
+      updated = await runTaskAction(db, userId, updated.id, { action: "start" });
+      changes.push("en progreso");
+    }
+  }
+
+  // Reprogramar conservando la duración.
+  if (intent.scheduledStart) {
+    const newStart = localNaiveToUtcIso(intent.scheduledStart, timezone);
+    const newEnd = intent.scheduledEnd
+      ? localNaiveToUtcIso(intent.scheduledEnd, timezone)
+      : undefined;
+    updated = await moveTask(db, userId, updated.id, {
+      action: "move",
+      newStart: new Date(newStart),
+      newEnd: newEnd ? new Date(newEnd) : undefined,
+    });
+    changes.push(`nueva hora ${describeInstant(updated.scheduledStart, timezone)}`);
+  } else if (intent.scheduledEnd) {
+    changes.push("nueva hora de fin");
+  }
+
+  // Resto de campos.
+  const patch: Parameters<typeof updateTask>[3] = {};
+  if (intent.newTitle != null) {
+    patch.title = intent.newTitle;
+    changes.push(`ahora se llama "${intent.newTitle}"`);
+  }
+  if (intent.priority != null) {
+    patch.priority = intent.priority;
+    changes.push(`prioridad ${PRIORITY_LABELS[intent.priority]}`);
+  }
+  if (intent.estimatedMinutes != null) {
+    patch.estimatedMinutes = intent.estimatedMinutes;
+    changes.push(`duración ${describeDuration(intent.estimatedMinutes)}`);
+  }
+  if (intent.deadline !== undefined) {
+    patch.deadline = intent.deadline
+      ? new Date(localNaiveToUtcIso(intent.deadline, timezone))
+      : null;
+    changes.push(
+      patch.deadline
+        ? `límite ${describeInstant(patch.deadline.toISOString(), timezone)}`
+        : "sin fecha límite"
+    );
+  }
+  if (intent.scheduledEnd) {
+    patch.scheduledEnd = new Date(localNaiveToUtcIso(intent.scheduledEnd, timezone));
+  }
+  if (intent.status === "PENDING" && current.status !== "PENDING") {
+    patch.status = "PENDING";
+    changes.push("pendiente otra vez");
+  }
+
+  if (Object.keys(patch).length > 0) {
+    updated = await updateTask(db, userId, updated.id, patch);
+  }
+
+  if (changes.length === 0) {
+    return `"${updated.title}" ya estaba así, no he cambiado nada.`;
+  }
+
+  return `"${updated.title}" actualizada: ${changes.join(", ")}.`;
+}
+
+async function updateEventReply(
+  db: Db,
+  userId: string,
+  intent: Extract<Intent, { action: "update_task" }>
+): Promise<string> {
+  const event = await findEventByHint(db, userId, intent.titleHint ?? "");
+  if (!event) {
+    return `No encuentro ningún evento que coincida con "${intent.titleHint}".`;
+  }
+
+  if (intent.status === "CANCELLED") {
+    await cancelEvent(db, userId, event.id);
+    return `Cancelado el evento: ${event.title}`;
+  }
+
+  return "Por ahora solo puedo cancelar eventos desde Telegram. Lo demás desde el dashboard.";
+}
+
+async function postponeTaskReply(
+  db: Db,
+  userId: string,
+  hint: string | null | undefined,
+  newStart: string,
+  timezone: string
+): Promise<string> {
+  const task = await resolveTargetTask(db, userId, hint);
+  if (!task) {
+    return hint && hint.trim().length >= 3
+      ? `No encuentro ninguna tarea que coincida con "${hint.trim()}".`
+      : ASK_WHICH_ITEM;
+  }
+  await rememberTask(db, userId, task.id);
+
+  // Si dan solo la fecha ("pásalo al viernes"), conservamos la hora actual.
+  let startNaive = newStart;
+  if (!startNaive.includes("T")) {
+    const reference = task.scheduledStart ?? `${startNaive}T09:00`;
+    const time = civilTimeIn(new Date(reference), timezone);
+    startNaive = `${startNaive}T${time}`;
+  }
+
+  const updated = await runTaskAction(db, userId, task.id, {
+    action: "postpone",
+    newStart: new Date(localNaiveToUtcIso(startNaive, timezone)),
+  });
+
+  return `"${updated.title}" aplazada para ${describeInstant(updated.scheduledStart, timezone)}.`;
+}
+
+// ─── Consultas ──────────────────────────────────────────────────────────────
+
+async function queryTasksReply(
+  db: Db,
+  userId: string,
+  timezone: string,
+  day: string | null
+): Promise<string> {
+  const now = new Date();
+
+  if (!day || day === civilDateKeyIn(now, timezone)) {
+    return todaySummary(db, userId, timezone);
+  }
+
+  const reference = new Date(`${day}T12:00:00Z`);
+  const { from, to } = dayRangeInTz(reference, timezone);
+  const scheduled = await listTasks(db, userId, {
+    from: new Date(from),
+    to: new Date(to),
+  });
+
+  if (scheduled.length === 0) {
+    return `El ${describeDay(day, timezone)} no tienes nada planificado.`;
+  }
+
+  const lines = [describeDay(day, timezone).toUpperCase()];
+  for (const task of [...scheduled].sort(byScheduledStart)) {
+    const prefix = task.scheduledStart ? `${formatTimeIn(task.scheduledStart, timezone)} ` : "";
+    lines.push(`${prefix}${task.title}${describeMinutes(task.estimatedMinutes)}`);
+  }
+  return lines.join("\n");
+}
+
+async function todaySummary(db: Db, userId: string, timezone: string): Promise<string> {
   const [tasks, events] = await Promise.all([
     listTasks(db, userId),
     todaysEvents(db, userId, timezone),
@@ -186,7 +560,9 @@ async function queryTodayReply(
 
   const hoy = computeHoyState(tasks, events, new Date());
   const todayKey = civilDateKeyIn(new Date(), timezone);
-  const todayItems = hoy.timeline.filter((item) => item.startAt && civilDateKeyIn(new Date(item.startAt), timezone) === todayKey);
+  const todayItems = hoy.timeline.filter(
+    (item) => item.startAt && civilDateKeyIn(new Date(item.startAt), timezone) === todayKey
+  );
 
   const lines: string[] = [];
 
@@ -215,125 +591,182 @@ async function queryTodayReply(
   return lines.join("\n");
 }
 
-async function queryCurrentReply(
+async function queryPrioritiesReply(
   db: Db,
   userId: string,
   timezone: string
 ): Promise<string> {
-  const [tasks, events] = await Promise.all([
+  const now = new Date();
+  const [allTasks, events] = await Promise.all([
     listTasks(db, userId),
     todaysEvents(db, userId, timezone),
   ]);
 
-  const hoy = computeHoyState(tasks, events, new Date());
+  const active = allTasks.filter(isActiveTask);
 
-  if (!hoy.current) {
-    return "Ahora mismo no tienes ninguna tarea en curso. Es buen momento para adelantar trabajo.";
+  if (active.length === 0) {
+    return "No tienes ninguna tarea pendiente. Buen momento para adelantar trabajo o descansar.";
   }
 
-  const minutes = Math.max(0, Math.round(hoy.current.minutesLeft));
-  return `Ahora te toca: ${hoy.current.task.title} (te quedan ${describeDuration(minutes)}).`;
-}
+  const hoy = computeHoyState(allTasks, events, now);
+  const ranked = [...active].sort(byPriority);
 
-async function completeTaskReply(
-  db: Db,
-  userId: string,
-  hint: string
-): Promise<string> {
-  const task = await findTaskByHint(db, userId, hint);
+  // La tarea "actual" es la marcada IN_PROGRESS aunque su ventana
+  // planificada ya haya pasado o aún no haya empezado.
+  const workingOn: Task | null =
+    hoy.current?.task ??
+    allTasks.find((task) => task.status === "IN_PROGRESS") ??
+    null;
 
-  if (!task) {
-    return `No encuentro ninguna tarea activa que coincida con "${hint}".`;
+  const minutesLeftNow = (() => {
+    if (!workingOn) return 0;
+    if (hoy.current && hoy.current.task.id === workingOn.id) {
+      return Math.max(0, Math.round(hoy.current.minutesLeft));
+    }
+    return workingOn.estimatedMinutes ?? 0;
+  })();
+
+  const lines: string[] = [];
+
+  if (workingOn) {
+    if (minutesLeftNow > 0) {
+      lines.push(`Ahora mismo estás con: ${workingOn.title} (te quedan ${describeDuration(minutesLeftNow)})`);
+    } else {
+      lines.push(`Ahora mismo estás con: ${workingOn.title}`);
+    }
+  } else {
+    lines.push("Ahora mismo no estás con ninguna tarea.");
+  }
+  lines.push("");
+
+  const rest = ranked.filter((task) => task.id !== workingOn?.id).slice(0, 4);
+  const nextLabel = workingOn ? "Después:" : "Te toca:";
+  if (rest.length > 0) {
+    lines.push(nextLabel);
+    for (const task of rest) {
+      lines.push(`• ${task.title}${prioritySuffix(task, timezone)}`);
+    }
+  } else if (workingOn) {
+    lines.push("Y nada más después.");
   }
 
-  await runTaskAction(db, userId, task.id, { action: "complete" });
-  return `Completada: ${task.title}`;
+  return lines.join("\n");
 }
 
-async function moveTaskReply(
+async function queryTaskReply(
   db: Db,
   userId: string,
-  intent: Extract<Intent, { action: "move_task" }>,
+  hint: string | null | undefined,
   timezone: string
 ): Promise<string> {
-  const task = await findTaskByHint(db, userId, intent.titleHint);
+  const task = await resolveTargetTask(db, userId, hint);
 
   if (!task) {
-    return `No encuentro ninguna tarea que coincida con "${intent.titleHint}".`;
+    return hint && hint.trim().length >= 3
+      ? `No encuentro ninguna tarea que coincida con "${hint.trim()}".`
+      : "¿De qué tarea quieres información? Dime su título aproximado.";
+  }
+  await rememberTask(db, userId, task.id);
+  const lines: string[] = [`"${task.title}"`];
+
+  const meta: string[] = [];
+  meta.push(`estado: ${STATUS_LABELS[task.status]}`);
+  meta.push(`prioridad: ${PRIORITY_LABELS[task.priority]}`);
+  if (task.estimatedMinutes) {
+    meta.push(`duración: ${describeDuration(task.estimatedMinutes)}`);
+  }
+  lines.push(meta.join(" · "));
+
+  if (task.scheduledStart) {
+    lines.push(`Planificada ${describeInstant(task.scheduledStart, timezone)}`);
+  } else {
+    lines.push("Sin hora planificada");
   }
 
-  const updated = await runTaskAction(db, userId, task.id, {
-    action: "move",
-    newStart: new Date(localNaiveToUtcIso(intent.newStart, timezone)),
-    newEnd: intent.newEnd
-      ? new Date(localNaiveToUtcIso(intent.newEnd, timezone))
-      : undefined,
-  });
+  if (task.deadline) {
+    lines.push(`Límite: ${describeInstant(task.deadline, timezone)}`);
+  }
 
-  return `"${updated.title}" movida para ${describeInstant(updated.scheduledStart, timezone)}.`;
+  if (task.recurrence) {
+    lines.push(`Se repite ${RECURRENCE_LABELS[task.recurrence]}`);
+  }
+
+  return lines.join("\n");
 }
 
-async function postponeTaskReply(
-  db: Db,
-  userId: string,
-  hint: string,
-  minutes: number,
-  timezone: string
-): Promise<string> {
-  const task = await findTaskByHint(db, userId, hint);
+// ─── Búsqueda tolerante por título ─────────────────────────────────────────
 
-  if (!task) {
-    return `No encuentro ninguna tarea que coincida con "${hint}".`;
-  }
-
-  const updated = await runTaskAction(db, userId, task.id, {
-    action: "postpone",
-    minutes,
-  });
-
-  return `"${updated.title}" pospuesta para ${describeInstant(updated.scheduledStart, timezone)}.`;
+function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "");
 }
 
-async function cancelItemReply(
-  db: Db,
-  userId: string,
-  hint: string,
-  itemType: "task" | "event" | "any"
-): Promise<string> {
-  if (itemType !== "event") {
-    const task = await findTaskByHint(db, userId, hint);
-    if (task) {
-      await runTaskAction(db, userId, task.id, { action: "cancel" });
-      return `Cancelada la tarea: ${task.title}`;
-    }
-    if (itemType === "task") {
-      return `No encuentro ninguna tarea que coincida con "${hint}".`;
+const ASK_WHICH_ITEM = "¿A qué tarea te refieres? Dime su título aproximado.";
+
+function isActiveTask(task: Task): boolean {
+  return task.status === "PENDING" || task.status === "IN_PROGRESS";
+}
+
+function filterMatches<T extends { title: string }>(items: T[], hint: string): T[] {
+  const needle = normalizeText(hint.trim());
+  const full = items.filter((item) => normalizeText(item.title).includes(needle));
+  if (full.length > 0) {
+    return full;
+  }
+
+  const words = needle.split(/\s+/).filter((word) => word.length >= 4);
+  for (const word of words) {
+    const partial = items.filter((item) => normalizeText(item.title).includes(word));
+    if (partial.length > 0) {
+      return partial;
     }
   }
 
-  const event = await findEventByHint(db, userId, hint);
-  if (event) {
-    await cancelEvent(db, userId, event.id);
-    return `Cancelado el evento: ${event.title}`;
-  }
-
-  return `No encuentro nada que coincida con "${hint}".`;
+  return [];
 }
 
 async function findTaskByHint(db: Db, userId: string, hint: string): Promise<Task | null> {
   const tasks = await listTasks(db, userId);
-  const needle = hint.toLowerCase();
-  const matches = tasks.filter(
-    (task) =>
-      ["PENDING", "IN_PROGRESS"].includes(task.status) &&
-      task.title.toLowerCase().includes(needle)
-  );
+  const matches = filterMatches(tasks, hint);
+  // Si hay varias coincidencias, preferimos una tarea aún activa.
+  const active = matches.filter(isActiveTask);
+  return (active[0] ?? matches[0]) ?? null;
+}
 
-  if (matches.length === 0) {
-    return null;
+// Resuelve la tarea objetivo de una acción:
+// 1) por título (hint), 2) la última de la que se habló, 3) si solo hay una activa, esa.
+async function resolveTargetTask(
+  db: Db,
+  userId: string,
+  hint: string | null | undefined
+): Promise<Task | null> {
+  const cleanHint = hint?.trim() ?? "";
+  if (cleanHint.length >= 3) {
+    return findTaskByHint(db, userId, cleanHint);
   }
 
-  return matches.sort(byScheduledStart).at(0) ?? matches[0];
+  const all = await listTasks(db, userId);
+
+  const { lastTaskId } = await getSettings(db, userId);
+  if (lastTaskId) {
+    const remembered = all.find((task) => task.id === lastTaskId);
+    if (remembered) {
+      return remembered;
+    }
+  }
+
+  const active = all.filter(isActiveTask);
+  return active.length === 1 ? active[0] : null;
+}
+
+async function rememberTask(db: Db, userId: string, taskId: string): Promise<void> {
+  try {
+    await saveLastTask(db, userId, taskId);
+  } catch (cause) {
+    console.error("no pude guardar la última tarea:", cause);
+  }
 }
 
 async function findEventByHint(db: Db, userId: string, hint: string): Promise<Event | null> {
@@ -342,27 +775,83 @@ async function findEventByHint(db: Db, userId: string, hint: string): Promise<Ev
     to: new Date(Date.now() + 365 * 24 * 3600_000),
   });
 
-  const needle = hint.toLowerCase();
-  const matches = events.filter(
-    (event) => event.status === "CONFIRMED" && event.title.toLowerCase().includes(needle)
+  const confirmed = events.filter((event) => event.status === "CONFIRMED");
+  const matches = filterMatches(confirmed, hint);
+  return (
+    matches.sort((a, b) => a.startAt.localeCompare(b.startAt))[0] ?? null
   );
-
-  if (matches.length === 0) {
-    return null;
-  }
-
-  return matches.sort((a, b) => a.startAt.localeCompare(b.startAt))[0];
 }
 
-async function todaysEvents(db: Db, userId: string, timezone: string): Promise<Event[]> {
-  const { from, to } = dayRangeInTz(new Date(), timezone);
-  return listEvents(db, userId, { from: new Date(from), to: new Date(to) });
+function byPriority(a: Task, b: Task): number {
+  const weight: Record<TaskPriority, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 };
+  const byWeight = weight[a.priority] - weight[b.priority];
+  if (byWeight !== 0) return byWeight;
+
+  const byDeadline = compareOptional(a.deadline, b.deadline);
+  if (byDeadline !== 0) return byDeadline;
+
+  return compareOptional(a.scheduledStart, b.scheduledStart);
+}
+
+function compareOptional(a: string | null, b: string | null): number {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return a.localeCompare(b);
 }
 
 function byScheduledStart(a: Task, b: Task): number {
   const av = a.scheduledStart ?? "9999";
   const bv = b.scheduledStart ?? "9999";
   return av.localeCompare(bv);
+}
+
+// ─── Utilidades de formato ─────────────────────────────────────────────────
+
+const PRIORITY_LABELS: Record<TaskPriority, string> = {
+  HIGH: "alta",
+  MEDIUM: "media",
+  LOW: "baja",
+};
+
+const STATUS_LABELS: Record<TaskStatus, string> = {
+  PENDING: "pendiente",
+  IN_PROGRESS: "en progreso",
+  COMPLETED: "completada",
+  CANCELLED: "cancelada",
+};
+
+const RECURRENCE_LABELS: Record<NonNullable<Task["recurrence"]>, string> = {
+  DAILY: "cada día",
+  WEEKLY: "cada semana",
+  MONTHLY: "cada mes",
+};
+
+function prioritySuffix(task: Task, timezone: string): string {
+  const bits: string[] = [];
+  if (task.priority !== "MEDIUM") {
+    bits.push(PRIORITY_LABELS[task.priority]);
+  }
+  if (task.deadline) {
+    bits.push(`límite ${formatTimeIn(task.deadline, timezone)}`);
+  }
+  return bits.length > 0 ? ` (${bits.join(", ")})` : "";
+}
+
+function todaysEvents(db: Db, userId: string, timezone: string): Promise<Event[]> {
+  const { from, to } = dayRangeInTz(new Date(), timezone);
+  return listEvents(db, userId, { from: new Date(from), to: new Date(to) });
+}
+
+function describeDay(day: string, timezone: string): string {
+  const date = new Date(`${day}T12:00:00Z`);
+  const formatted = new Intl.DateTimeFormat("es-ES", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: timezone,
+  }).format(date);
+  return formatted;
 }
 
 function describeInstant(iso: string | null, timezone: string): string {

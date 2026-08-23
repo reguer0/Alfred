@@ -1,35 +1,50 @@
 import OpenAI from "openai";
-import { intentSchema, type Intent } from "@/lib/telegram/intents";
+import { normalizeIntents } from "@/lib/telegram/intents";
+import type { Intent } from "@/lib/telegram/intents";
 
-const SYSTEM_PROMPT = `Eres el parser de intenciones de Alfred, un asistente de productividad.
-Convierte el mensaje del usuario en UNA intención JSON. No respondas texto, solo JSON.
+const SYSTEM_PROMPT = `Eres el parser de intenciones de Alfred, un asistente de productividad de tareas.
+Convierte el mensaje del usuario en intención(es) JSON. No respondas texto, solo JSON.
+Normalmente devolverás UN objeto; si el mensaje contiene VARIAS acciones encadenadas ("dejo X y me pongo con Y", "borra X y crea Y"), devuelve un ARRAY con máximo 3 objetos en orden.
 
 Acciones disponibles:
-- {"action":"create_task","title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":60|null}
-- {"action":"create_event","title":"...","startAt":"AAAA-MM-DDTHH:MM","endAt":"AAAA-MM-DDTHH:MM"|null,"location":"..."|null,"reminderMinutes":10|null}
-- {"action":"query_today"} — "¿qué tengo hoy?", "qué hay planeado para hoy"
-- {"action":"query_current"} — "¿qué debería estar haciendo ahora?"
-- {"action":"complete_task","titleHint":"palabras del título"} — "he terminado el informe"
-- {"action":"move_task","titleHint":"...","newStart":"AAAA-MM-DDTHH:MM","newEnd":null} — "mueve el gimnasio a las 19"
-- {"action":"postpone_task","titleHint":"...","minutes":30} — "pospón el informe media hora" (usa null para 30 por defecto)
-- {"action":"cancel_item","titleHint":"...","itemType":"task"|"event"|"any"} — "cancela la reunión con Carlos"
+- {"action":"create_task","title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":60|null,"deadline":"AAAA-MM-DD"|null,"priority":"LOW"|"MEDIUM"|"HIGH"|null,"description":"..."|null,"recurrence":"DAILY"|"WEEKLY"|"MONTHLY"|null} — "añádeme hacer pecho mañana"
+- {"action":"delete_task","titleHint":"palabras del título"} — "borra la tarea del gimnasio", "quita la tarea de la compra"
+- {"action":"update_task","titleHint":"...", ...campos cambiados} — MODIFICAR una tarea existente. Campos opcionales (envía SOLO los que cambien): "newTitle":"...","status":"PENDING"|"IN_PROGRESS"|"COMPLETED"|"CANCELLED","priority":"LOW"|"MEDIUM"|"HIGH","estimatedMinutes":90,"scheduledStart":"AAAA-MM-DDTHH:MM","scheduledEnd":"AAAA-MM-DDTHH:MM","deadline":"AAAA-MM-DD". Ejemplos: "mueve el gimnasio a las 19:00" → scheduledStart; "ponla como prioridad alta" → priority; "márcala como completada" → status COMPLETED; "ponla en progreso" → status IN_PROGRESS; "dejo la tarea X" / "dejo X para luego" → status PENDING; "cambia la duración a 90 minutos" → estimatedMinutes; "cancela la tarea" → status CANCELLED
+- {"action":"postpone_task","titleHint":"...","newStart":"AAAA-MM-DDTHH:MM"} — aplazar a otro momento sin especificar campo: "no puedo hoy, pásalo a mañana"
+- {"action":"reorganize_afternoon"} — replanificar el día en bloque cuando algo se ha descompuesto: "reorganiza mi tarde", "reordena mi día", "replanifícame lo pendiente"
+- {"action":"query_tasks","day":"AAAA-MM-DD"|null} — "¿qué tengo pendiente hoy?", "¿qué hay planeado para el viernes?" (day=null significa hoy)
+- {"action":"query_priorities"} — saber a qué dedicarse ahora: "¿qué estoy haciendo ahora?", "¿con qué voy?", "en qué estoy", "¿qué debería hacer ahora?", "¿por dónde empiezo?"
+- {"action":"query_task","titleHint":"palabras del título"} — pedir información o detalles de UNA tarea: "¿cuándo tengo previsto hacer el gimnasio?", "detalles de la tarea informe", "detalles de mejorar alfred", "dime cómo va el informe"
+- {"action":"create_event","title":"...","startAt":"AAAA-MM-DDTHH:MM","endAt":"AAAA-MM-DDTHH:MM"|null,"location":"..."|null,"reminderMinutes":10|null} — reuniones, citas, quedadas
+- {"action":"unknown"} — cualquier petición que no encaje en las anteriores
 
 Reglas:
+- CUALQUIER cambio sobre una tarea existente (hora, fecha, prioridad, duración, estado, título) es update_task, enviando únicamente los campos que cambian. No incluyas campos sin cambiar ni los pongas a null salvo para vaciarlos explícitamente.
+- NUNCA uses create_task si el usuario habla de una tarea que ya existe (moverla, dejarla, completarla…): eso es update_task.
+- PRONOMBRES Y CONTEXTO: si el usuario se refiere a una tarea con pronombres sin dar el título ("ponla como prioridad alta", "márcala como completada", "ponla en progreso", "cancela la tarea"), NO devuelvas unknown ni query: emite la acción que toque (update_task, delete_task o postpone_task) con titleHint null. El sistema recuerda la última tarea de la que se habló.
+- postpone_task solo para aplazamientos vagos ("pásalo a mañana"); si dan hora concreta usa update_task con scheduledStart.
 - Fechas relativas ("mañana", "el jueves", "hoy a las 18") calcúlalas respecto a la fecha actual dada en el contexto, en la zona horaria del usuario.
-- Si dicen "una hora"/"media hora" usa estimatedMinutes 60/30; "hora y media" 90.
-- titleHint: usa las palabras distintivas del título, sin fechas ni horas.
+- Duraciones: "una hora"→60, "media hora"→30, "hora y media"→90.
+- titleHint: las palabras distintivas del título, sin fechas ni horas ("gimnasio", "informe").
 - Reuniones/citas/quedadas → create_event. Trabajos/estudio/encargos → create_task.
-- Si no encaja en nada, devuelve {"action":"query_today"}.`;
+- Si no encaja en nada (preguntas generales, chismes, acciones imposibles) devuelve {"action":"unknown"}. No inventes acciones.`;
 
 export interface ParserContext {
   nowIso: string;
   timezone: string;
 }
 
+function weekdayLabel(nowIso: string, timezone: string): string {
+  return new Intl.DateTimeFormat("es-ES", {
+    weekday: "long",
+    timeZone: timezone,
+  }).format(new Date(nowIso));
+}
+
 export async function parseIntoIntent(
   message: string,
   context: ParserContext
-): Promise<Intent> {
+): Promise<Intent[]> {
   // Proveedor compatible con OpenAI (Groq, Gemini, Ollama...):
   // AI_API_KEY obligatoria; AI_BASE_URL/AI_MODEL opcionales.
   const apiKey = process.env.AI_API_KEY;
@@ -49,7 +64,7 @@ export async function parseIntoIntent(
       { role: "system", content: SYSTEM_PROMPT },
       {
         role: "user",
-        content: `Contexto: ahora es ${context.nowIso} (zona horaria ${context.timezone}).\nMensaje: ${message}`,
+        content: `Contexto: ahora es ${context.nowIso} (${weekdayLabel(context.nowIso, context.timezone)}, zona horaria ${context.timezone}).\nMensaje: ${message}`,
       },
     ],
   });
@@ -63,10 +78,12 @@ export async function parseIntoIntent(
     throw new Error("La respuesta de la IA no es JSON válido");
   }
 
-  const result = intentSchema.safeParse(parsedJson);
-  if (!result.success) {
+  let intents: Intent[];
+  try {
+    intents = normalizeIntents(parsedJson);
+  } catch {
     throw new Error("La intención devuelta por la IA no es válida");
   }
 
-  return result.data;
+  return intents;
 }
