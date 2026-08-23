@@ -75,10 +75,10 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 - [x] Detección de retrasos: alertas cuando una tarea supera su fin estimado (§19, §23)
 - [ ] Replanificación: "Reorganiza mi tarde" → propuesta + [Aceptar]/[Modificar], respetando reuniones fijas (§23, §24)
 - [ ] Drag & drop avanzado en calendario con re-agendado de recordatorios
-- [ ] Estadísticas: completadas/canceladas/atrasadas, tiempo estimado vs real, productividad semanal (§30)
-- [ ] Tareas recurrentes
+- [x] Estadísticas: completadas/canceladas/atrasadas, tiempo estimado vs real, productividad semanal (§30)
+- [x] Tareas recurrentes
 - [ ] Integración Google Calendar
-- [ ] PWA instalable (manifest + service worker) (§31)
+- [x] PWA instalable (manifest + service worker) (§31)
 
 ---
 
@@ -95,6 +95,6 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 ## Deuda técnica / transversal
 
 - [ ] Manejo de errores consistente en APIs y UI (estados de carga, vacío, error)
-- [ ] Tests (al menos de servicios de negocio y parser IA)
+- [x] Tests (al menos de servicios de negocio y parser IA)
 - [ ] Deploy en Vercel + webhooks/secretos en producción
     
