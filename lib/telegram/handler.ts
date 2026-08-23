@@ -25,6 +25,7 @@ import type { PlanCandidate, PlanEventBlock } from "@/lib/planning/schema";
 import { validatePlanSlots } from "@/lib/planning/validate";
 import { civilDateKeyIn, dayRangeInTz, localNaiveToUtcIso } from "@/lib/utils/date";
 import { describeDuration } from "@/lib/utils/duration";
+import { suggestDuration } from "@/lib/stats/learned-duration";
 import type { Db } from "@/lib/supabase/types";
 import type { Event, Task } from "@/lib/types";
 
@@ -218,6 +219,11 @@ async function createTaskReply(
         ).toISOString()
       : null;
 
+  // Aprendizaje de tiempos (§30): si el historial muestra que en tareas
+  // así se tarda apreciablemente más o menos de lo estimado, lo decimos.
+  const history = await listTasks(db, userId);
+  const suggestion = suggestDuration(intent.title, history);
+
   const task = await createTask(db, userId, {
     title: intent.title,
     status: "PENDING",
@@ -228,7 +234,10 @@ async function createTaskReply(
   });
 
   const when = task.scheduledStart ? ` para el ${describeInstant(task.scheduledStart, timezone)}` : "";
-  return `Tarea "${task.title}" creada${when}.`;
+  const learned = suggestion
+    ? `\n\nℹ️ En tareas así sueles tardar unos ${suggestion.suggestedMinutes} min (suele estimarse en ${suggestion.estimatedMinutes}).`
+    : "";
+  return `Tarea "${task.title}" creada${when}.${learned}`;
 }
 
 async function createEventReply(

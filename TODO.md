@@ -85,7 +85,7 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 ## MVP 3
 
 - [ ] Planificación automática con IA: "Organízame mañana" con validación de conflictos en backend (§29)
-- [ ] Aprendizaje de tiempos: sugerir duraciones basadas en historial ("¿Reservo 85 min?") (§30)
+- [x] Aprendizaje de tiempos: sugerir duraciones basadas en historial ("¿Reservo 85 min?") (§30)
 - [ ] WhatsApp Business Cloud API como canal adicional (§32)
 - [ ] Integración Outlook
 - [ ] Automatizaciones, hábitos y contexto

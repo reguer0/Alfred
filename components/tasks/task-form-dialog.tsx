@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +25,7 @@ import {
   datetimeLocalToIso,
   toDatetimeLocalValue,
 } from "@/lib/utils/date";
+import type { DurationSuggestion } from "@/lib/stats/learned-duration";
 import type { Task, TaskPriority, TaskRecurrence } from "@/lib/types";
 
 const PRIORITIES: Array<{ value: TaskPriority; label: string }> = [
@@ -84,6 +85,47 @@ function TaskForm({ task, onClose }: TaskFormProps) {
   const [startValue, setStartValue] = useState(() =>
     toDatetimeLocalValue(task?.scheduledStart)
   );
+  const [titleValue, setTitleValue] = useState(task?.title ?? "");
+  const [durationValue, setDurationValue] = useState(
+    task?.estimatedMinutes != null ? String(task.estimatedMinutes) : ""
+  );
+  const [suggestion, setSuggestion] = useState<{
+    title: string;
+    data: DurationSuggestion;
+  } | null>(null);
+
+  // Aprendizaje de tiempos (§30): mientras se escribe el título se busca
+  // en el historial si suele tardarse más o menos de lo estimado.
+  useEffect(() => {
+    const trimmed = titleValue.trim();
+    if (trimmed.length < 3) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      apiFetch<{ suggestion: DurationSuggestion | null }>(
+        `/api/tasks/duration-suggestion?title=${encodeURIComponent(trimmed)}`
+      )
+        .then((data) => {
+          if (!cancelled && data.suggestion) {
+            setSuggestion({ title: trimmed, data: data.suggestion });
+          }
+        })
+        .catch(() => {
+          // La sugerencia es opcional: si falla, no molesta.
+        });
+    }, 500);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [titleValue]);
+
+  // Solo se muestra si sigue vigente para el título actual.
+  const activeSuggestion =
+    suggestion && suggestion.title === titleValue.trim() ? suggestion.data : null;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -130,7 +172,8 @@ function TaskForm({ task, onClose }: TaskFormProps) {
         <Input
           id="title"
           name="title"
-          defaultValue={task?.title}
+          value={titleValue}
+          onChange={(event) => setTitleValue(event.target.value)}
           placeholder="Preparar informe"
           required
           maxLength={200}
@@ -156,9 +199,29 @@ function TaskForm({ task, onClose }: TaskFormProps) {
             type="number"
             min={1}
             max={1440}
-            defaultValue={task?.estimatedMinutes ?? ""}
+            value={durationValue}
+            onChange={(event) => setDurationValue(event.target.value)}
             placeholder="60"
           />
+          {activeSuggestion && (
+            <p className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                En tareas así sueles tardar ~{activeSuggestion.suggestedMinutes} min
+                ({activeSuggestion.sampleSize} tareas)
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() =>
+                  setDurationValue(String(activeSuggestion.suggestedMinutes))
+                }
+              >
+                Usar {activeSuggestion.suggestedMinutes}
+              </Button>
+            </p>
+          )}
         </div>
         <div className="space-y-2">
           <Label htmlFor="priority">Prioridad</Label>
