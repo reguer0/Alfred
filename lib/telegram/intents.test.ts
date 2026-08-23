@@ -53,6 +53,15 @@ describe("intentSchema", () => {
     expect(intent.action).toBe("replan_day");
   });
 
+  it("acepta plan_day con fecha opcional", () => {
+    expect(intentSchema.parse({ action: "plan_day" }).action).toBe("plan_day");
+    const withDate = intentSchema.parse({
+      action: "plan_day",
+      date: "2026-08-25",
+    });
+    expect(withDate).toMatchObject({ action: "plan_day", date: "2026-08-25" });
+  });
+
   it("rechaza acciones desconocidas", () => {
     expect(() => intentSchema.parse({ action: "delete_everything" })).toThrow();
   });

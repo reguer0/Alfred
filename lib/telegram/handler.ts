@@ -13,13 +13,16 @@ import {
   linkChatByCode,
 } from "@/lib/telegram/linking";
 import type { InlineKeyboard } from "@/lib/telegram/api";
-import { buildReplanProposal } from "@/lib/replan/plan";
+import { buildReplanProposal, type ReplanProposal } from "@/lib/replan/plan";
 import {
   applyProposalMoves,
   deleteProposal,
   getProposal,
   saveProposal,
 } from "@/lib/replan/service";
+import { suggestDayPlan } from "@/lib/planning/ai";
+import type { PlanCandidate, PlanEventBlock } from "@/lib/planning/schema";
+import { validatePlanSlots } from "@/lib/planning/validate";
 import { civilDateKeyIn, dayRangeInTz, localNaiveToUtcIso } from "@/lib/utils/date";
 import { describeDuration } from "@/lib/utils/duration";
 import type { Db } from "@/lib/supabase/types";
@@ -33,6 +36,7 @@ const HELP_TEXT = `Puedes decirme cosas como:
 • "Muéstrame mis tareas pendientes"
 • "¿Qué debería estar haciendo?"
 • "Reorganiza mi tarde"
+• "Organízame mañana"
 • "He terminado el informe"
 • "Mueve el gimnasio a las 19"
 • "Pospón el informe 30 minutos"
@@ -172,6 +176,14 @@ async function executeIntent(
       return queryCurrentReply(db, userId, timezone);
     case "replan_day":
       return replanDayReply(db, userId, chatId, timezone);
+    case "plan_day":
+      return planDayReply(
+        db,
+        userId,
+        chatId,
+        intent.date ? intent.date.split("T")[0] : null,
+        timezone
+      );
     case "complete_task":
       return completeTaskReply(db, userId, intent.titleHint);
     case "move_task":
@@ -419,8 +431,138 @@ async function replanDayReply(
   };
 }
 
+/**
+ * "Organízame mañana" (§29): la IA propone horario para las tareas sin
+ * planificar del día objetivo y el backend valida la propuesta contra
+ * reuniones fijas y solapes antes de ofrecerla con [Aceptar]/[Modificar].
+ */
+async function planDayReply(
+  db: Db,
+  userId: string,
+  chatId: number,
+  requestedDay: string | null,
+  timezone: string
+): Promise<TelegramReply> {
+  const now = new Date();
+
+  // Por defecto se planifica mañana en la zona horaria del usuario.
+  const dayStart = dayRangeInTz(now, timezone).from;
+  const targetDay =
+    requestedDay ?? civilDateKeyIn(addDaysUtc(new Date(dayStart), 1), timezone);
+
+  const { from, to } = dayRangeInTz(new Date(`${targetDay}T12:00:00Z`), timezone);
+  const events = await listEvents(db, userId, {
+    from: new Date(from),
+    to: new Date(to),
+  });
+  const fixedEvents = events.filter((event) => event.status === "CONFIRMED");
+
+  const tasks = await listTasks(db, userId);
+  const candidates: PlanCandidate[] = tasks
+    .filter(
+      (task) =>
+        (task.status === "PENDING" || task.status === "IN_PROGRESS") &&
+        (!task.scheduledStart ||
+          civilDateKeyIn(new Date(task.scheduledStart), timezone) === targetDay)
+    )
+    .map((task) => ({
+      id: task.id,
+      title: task.title,
+      estimatedMinutes: task.estimatedMinutes,
+      deadline: task.deadline,
+    }));
+
+  const dayLabel = describeDay(targetDay);
+
+  if (candidates.length === 0) {
+    return `No tienes tareas pendientes que planificar para ${dayLabel}.`;
+  }
+
+  let slots: unknown;
+  try {
+    slots = await suggestDayPlan({
+      candidates,
+      events: fixedEvents as PlanEventBlock[],
+      targetDay,
+      timezone,
+      nowIso: now.toISOString(),
+    });
+  } catch (cause) {
+    console.error("planner error:", cause);
+    return "No he podido generar la planificación. Inténtalo de nuevo en un rato.";
+  }
+
+  const validation = validatePlanSlots({
+    slots: (slots as { slots: Parameters<typeof validatePlanSlots>[0]["slots"] }).slots,
+    candidates,
+    events: fixedEvents,
+    targetDay,
+    timezone,
+  });
+
+  if (validation.moves.length === 0) {
+    return `No he conseguido encajar ninguna tarea en ${dayLabel}. Prueba a decirme qué quieres priorizar.`;
+  }
+
+  const proposalId = await saveProposal(db, {
+    userId,
+    chatId: String(chatId),
+    payload: { moves: validation.moves, delayMinutes: 0 },
+  });
+
+  const lines = [`🗓️ Propuesta para ${dayLabel}:`, ""];
+  for (const move of validation.moves) {
+    lines.push(
+      `${formatTimeIn(move.newStart, timezone)} → ${formatTimeIn(move.newEnd, timezone)} ${move.title}`
+    );
+  }
+  lines.push("");
+
+  if (validation.unassigned.length > 0) {
+    lines.push(
+      `Quedan sin hora: ${validation.unassigned.map((task) => task.title).join(", ")}.`,
+      ""
+    );
+  }
+  for (const rejected of validation.rejected) {
+    lines.push(`⚠️ ${rejected.title}: ${rejected.reason}.`);
+  }
+  if (fixedEvents.length > 0 && validation.rejected.length === 0) {
+    lines.push("");
+    lines.push(
+      `Respeto tus citas fijas: ${fixedEvents.map((event) => event.title).join(", ")}.`
+    );
+  }
+
+  return {
+    text: lines.join("\n").trim(),
+    keyboard: [
+      [
+        { text: "✅ Aceptar", callback_data: `replan_accept:${proposalId}` },
+        { text: "✏️ Modificar", callback_data: `replan_edit:${proposalId}` },
+      ],
+    ],
+  };
+}
+
+function addDaysUtc(date: Date, days: number): Date {
+  const next = new Date(date);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next;
+}
+
+function describeDay(targetDay: string): string {
+  const formatted = new Intl.DateTimeFormat("es-ES", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(new Date(`${targetDay}T12:00:00Z`));
+  return formatted;
+}
+
 function formatReplanProposal(
-  proposal: ReturnType<typeof buildReplanProposal>,
+  proposal: ReplanProposal,
   timezone: string
 ): string {
   const lines: string[] = [];
