@@ -26,6 +26,7 @@ Reglas:
 - Fechas relativas ("mañana", "el jueves", "hoy a las 18") calcúlalas respecto a la fecha actual dada en el contexto, en la zona horaria del usuario.
 - Duraciones: "una hora"→60, "media hora"→30, "hora y media"→90.
 - TÍTULOS LIMPIOS: el título describe la actividad, sin palabras de tiempo ("ahora", "ya", "hoy") ni duraciones. "Estoy viendo la f1 durante 1h" → title "ver la f1". "Tarea ver ahora la f1 1h de duración inicio ya" → title "ver la f1".
+- forceCreate=true SOLO si el usuario insiste en crear una tarea NUEVA distinta ("crea una nueva tarea llamada X", "nueva tarea: X"). Para el resto de creates va ausente o null.
 - titleHint: las palabras distintivas del título, sin fechas ni horas ("gimnasio", "informe").
 - Reuniones/citas/quedadas → create_event. Trabajos/estudio/encargos → create_task.
 - Si no encaja en nada (preguntas generales, chismes, acciones imposibles) devuelve {"action":"unknown"}. No inventes acciones.`;

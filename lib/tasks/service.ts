@@ -75,6 +75,7 @@ export async function createTask(
     await ensureSingleInProgress(db, userId);
   }
 
+
   const { data, error } = await db
     .from("tasks")
     .insert({

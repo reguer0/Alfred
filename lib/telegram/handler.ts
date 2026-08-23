@@ -14,6 +14,7 @@ import {
 } from "@/lib/tasks/service";
 import { getSettings, saveLastTask, savePendingProposal } from "@/lib/settings/service";
 import { buildRescheduleProposal } from "@/lib/scheduling/propose";
+import { findMostSimilarTask } from "@/lib/text/similarity";
 import { parseIntoIntent } from "@/lib/ai/parser";
 import type { Intent } from "@/lib/telegram/intents";
 import { getLinkedUserId, linkChatByCode } from "@/lib/telegram/linking";
@@ -274,6 +275,25 @@ async function createTaskReply(
 ): Promise<string> {
   // "Estoy viendo la f1 durante 1h": arranca ya, sin hora explícita.
   const startNow = intent.startNow === true;
+
+  // Guardia anti-duplicados por typo ("mejorar aldred" ≈ "mejorar alfred").
+  if (intent.forceCreate !== true) {
+    const tasks = await listTasks(db, userId);
+    const similar = findMostSimilarTask(tasks, intent.title);
+    if (similar) {
+      await rememberTask(db, userId, similar.task.id);
+
+      if (startNow) {
+        if (similar.task.status === "PENDING") {
+          await runTaskAction(db, userId, similar.task.id, { action: "start" });
+          return `Te referías a "${similar.task.title}" — puesta en marcha.`;
+        }
+        return `"${similar.task.title}" ya está en marcha.`;
+      }
+
+      return `Ya tienes una tarea muy parecida: "${similar.task.title}". Si de verdad quieres crear otra distinta, dilo como "nueva tarea: ${intent.title}".`;
+    }
+  }
 
   const scheduledStart = intent.scheduledStart
     ? localNaiveToUtcIso(intent.scheduledStart, timezone)
