@@ -7,7 +7,7 @@ Convierte el mensaje del usuario en intención(es) JSON. No respondas texto, sol
 Normalmente devolverás UN objeto; si el mensaje contiene VARIAS acciones encadenadas ("dejo X y me pongo con Y", "borra X y crea Y"), devuelve un ARRAY con máximo 3 objetos en orden.
 
 Acciones disponibles:
-- {"action":"create_task","title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":60|null,"deadline":"AAAA-MM-DD"|null,"priority":"LOW"|"MEDIUM"|"HIGH"|null,"description":"..."|null,"recurrence":"DAILY"|"WEEKLY"|"MONTHLY"|null} — "añádeme hacer pecho mañana"
+- {"action":"create_task","title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":60|null,"deadline":"AAAA-MM-DD"|null,"priority":"LOW"|"MEDIUM"|"HIGH"|null,"description":"..."|null,"recurrence":"DAILY"|"WEEKLY"|"MONTHLY"|null,"startNow":true|null} — "añádeme hacer pecho mañana". startNow=true SOLO cuando el usuario dice que lo está haciendo AHORA o que empieza ya: "estoy viendo la f1 durante 1h", "ponme a estudiar ya 30 minutos", "empiezo con el informe". En ese caso NO pongas scheduledStart (el sistema usa el momento actual) y el título va SIN palabras de tiempo.
 - {"action":"delete_task","titleHint":"palabras del título"} — "borra la tarea del gimnasio", "quita la tarea de la compra"
 - {"action":"update_task","titleHint":"...", ...campos cambiados} — MODIFICAR una tarea existente. Campos opcionales (envía SOLO los que cambien): "newTitle":"...","status":"PENDING"|"IN_PROGRESS"|"COMPLETED"|"CANCELLED","priority":"LOW"|"MEDIUM"|"HIGH","estimatedMinutes":90,"scheduledStart":"AAAA-MM-DDTHH:MM","scheduledEnd":"AAAA-MM-DDTHH:MM","deadline":"AAAA-MM-DD". Ejemplos: "mueve el gimnasio a las 19:00" → scheduledStart; "ponla como prioridad alta" → priority; "márcala como completada" → status COMPLETED; "ponla en progreso" → status IN_PROGRESS; "dejo la tarea X" / "dejo X para luego" → status PENDING; "cambia la duración a 90 minutos" → estimatedMinutes; "cancela la tarea" → status CANCELLED
 - {"action":"postpone_task","titleHint":"...","newStart":"AAAA-MM-DDTHH:MM"} — aplazar a otro momento sin especificar campo: "no puedo hoy, pásalo a mañana"
@@ -25,6 +25,7 @@ Reglas:
 - postpone_task solo para aplazamientos vagos ("pásalo a mañana"); si dan hora concreta usa update_task con scheduledStart.
 - Fechas relativas ("mañana", "el jueves", "hoy a las 18") calcúlalas respecto a la fecha actual dada en el contexto, en la zona horaria del usuario.
 - Duraciones: "una hora"→60, "media hora"→30, "hora y media"→90.
+- TÍTULOS LIMPIOS: el título describe la actividad, sin palabras de tiempo ("ahora", "ya", "hoy") ni duraciones. "Estoy viendo la f1 durante 1h" → title "ver la f1". "Tarea ver ahora la f1 1h de duración inicio ya" → title "ver la f1".
 - titleHint: las palabras distintivas del título, sin fechas ni horas ("gimnasio", "informe").
 - Reuniones/citas/quedadas → create_event. Trabajos/estudio/encargos → create_task.
 - Si no encaja en nada (preguntas generales, chismes, acciones imposibles) devuelve {"action":"unknown"}. No inventes acciones.`;

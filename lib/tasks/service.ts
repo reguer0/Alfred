@@ -71,6 +71,10 @@ export async function createTask(
   userId: string,
   input: CreateTaskInput
 ): Promise<Task> {
+  if (input.status === "IN_PROGRESS") {
+    await ensureSingleInProgress(db, userId);
+  }
+
   const { data, error } = await db
     .from("tasks")
     .insert({
@@ -129,6 +133,9 @@ export async function updateTask(
   if (patch.priority !== undefined) updates.priority = patch.priority;
   if (patch.recurrence !== undefined)
     updates.recurrence = patch.recurrence ?? null;
+  if (patch.status === "IN_PROGRESS" && current.status !== "IN_PROGRESS") {
+    await ensureSingleInProgress(db, userId, current.id);
+  }
 
   const { data, error } = await db
     .from("tasks")
@@ -289,12 +296,39 @@ export async function cancelTask(
   return rowToTask(data);
 }
 
+/**
+ * Invariante: solo puede haber UNA tarea en progreso. Al empezar (o crear
+ * ya en marcha) una, las demás vuelven a PENDING.
+ */
+async function ensureSingleInProgress(
+  db: Db,
+  userId: string,
+  keepTaskId?: string
+): Promise<void> {
+  let query = db
+    .from("tasks")
+    .update({ status: "PENDING" })
+    .eq("user_id", userId)
+    .eq("status", "IN_PROGRESS");
+
+  if (keepTaskId) {
+    query = query.neq("id", keepTaskId);
+  }
+
+  const { error } = await query;
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
 export async function startTask(db: Db, userId: string, id: string): Promise<Task> {
   const current = await getTask(db, userId, id);
 
   if (current.status !== "PENDING") {
     throw new BadRequestError("Solo se pueden iniciar tareas pendientes");
   }
+
+  await ensureSingleInProgress(db, userId, current.id);
 
   const { data, error } = await db
     .from("tasks")

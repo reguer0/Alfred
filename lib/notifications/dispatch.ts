@@ -116,7 +116,8 @@ async function collectTaskMessages(
   for (const task of tasks) {
     if (!["PENDING", "IN_PROGRESS"].includes(task.status)) continue;
 
-    if (task.scheduledStart) {
+    // Aviso previo al inicio: solo tiene sentido para tareas sin empezar.
+    if (task.scheduledStart && task.status === "PENDING") {
       const start = new Date(task.scheduledStart);
       const untilStart = (start.getTime() - now.getTime()) / 60_000;
 

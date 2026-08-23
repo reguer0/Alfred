@@ -272,9 +272,14 @@ async function createTaskReply(
   intent: Extract<Intent, { action: "create_task" }>,
   timezone: string
 ): Promise<string> {
+  // "Estoy viendo la f1 durante 1h": arranca ya, sin hora explícita.
+  const startNow = intent.startNow === true;
+
   const scheduledStart = intent.scheduledStart
     ? localNaiveToUtcIso(intent.scheduledStart, timezone)
-    : null;
+    : startNow
+      ? new Date().toISOString()
+      : null;
 
   const scheduledEnd =
     scheduledStart && intent.estimatedMinutes
@@ -285,7 +290,7 @@ async function createTaskReply(
 
   const task = await createTask(db, userId, {
     title: intent.title,
-    status: "PENDING",
+    status: startNow ? "IN_PROGRESS" : "PENDING",
     priority: intent.priority ?? "MEDIUM",
     description: intent.description ?? null,
     estimatedMinutes: intent.estimatedMinutes ?? null,
@@ -297,7 +302,7 @@ async function createTaskReply(
   await rememberTask(db, userId, task.id);
 
   const details: string[] = [];
-  if (task.scheduledStart) {
+  if (task.scheduledStart && !startNow) {
     details.push(`para ${describeInstant(task.scheduledStart, timezone)}`);
   }
   if (task.deadline) {
@@ -311,7 +316,8 @@ async function createTaskReply(
   }
 
   const suffix = details.length > 0 ? ` ${details.join(", ")}` : "";
-  return `Tarea "${task.title}" creada${suffix}.`;
+  const verb = startNow ? "en marcha" : "creada";
+  return `Tarea "${task.title}" ${verb}${suffix}.`;
 }
 
 async function createEventReply(
@@ -611,13 +617,13 @@ async function queryPrioritiesReply(
   const hoy = computeHoyState(allTasks, events, now);
   const ranked = [...active].sort(byPriority);
 
-  // La tarea "actual" es la marcada IN_PROGRESS aunque su ventana
-  // planificada ya haya pasado o aún no haya empezado.
+  // "En progreso" real = marcada IN_PROGRESS. Si solo hay una ventana
+  // planificada activa pero nadie la empezó, se dice con claridad.
   const workingOn: Task | null =
-    hoy.current?.task ??
-    allTasks.find((task) => task.status === "IN_PROGRESS") ??
-    null;
+    allTasks.find((task) => task.status === "IN_PROGRESS") ?? null;
 
+  const plannedNow: Task | null =
+    workingOn ?? hoy.current?.task ?? null;
   const minutesLeftNow = (() => {
     if (!workingOn) return 0;
     if (hoy.current && hoy.current.task.id === workingOn.id) {
@@ -634,6 +640,8 @@ async function queryPrioritiesReply(
     } else {
       lines.push(`Ahora mismo estás con: ${workingOn.title}`);
     }
+  } else if (plannedNow) {
+    lines.push(`Según el plan te toca: ${plannedNow.title}, pero no la has empezado. Di "ponla en progreso" para arrancar.`);
   } else {
     lines.push("Ahora mismo no estás con ninguna tarea.");
   }

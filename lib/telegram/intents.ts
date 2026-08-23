@@ -30,6 +30,7 @@ export const intentSchema = z.discriminatedUnion("action", [
     deadline: localNaive.nullish(),
     priority: priority.nullish(),
     recurrence: recurrence.nullish(),
+    startNow: z.boolean().nullish(),
   }),
   z.object({
     action: z.literal("create_event"),
