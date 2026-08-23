@@ -102,6 +102,7 @@ export const intentSchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("query_priorities") }),
   z.object({ action: z.literal("query_task"), titleHint: titleHint.nullish() }),
+  z.object({ action: z.literal("query_routines") }),
 
   // ── Fallback ─────────────────────────────────────────────────────────────
   z.object({ action: z.literal("unknown") }),

@@ -1,5 +1,6 @@
 import type { Db } from "@/lib/supabase/types";
 import { civilDateKeyIn, localNaiveToUtcIso } from "@/lib/utils/date";
+import { describeDuration } from "@/lib/utils/duration";
 import type { TaskTemplate } from "@/lib/types";
 import type { Database } from "@/lib/types/database";
 
@@ -203,4 +204,23 @@ export async function describeRoutineFrequency(template: TaskTemplate): Promise<
   }
   if (template.recurrence === "WEEKLY") return "cada semana";
   return "cada mes";
+}
+
+/** Listado legible de las rutinas activas del usuario (comando /rutinas). */
+export async function describeTemplates(templates: TaskTemplate[]): Promise<string> {
+  if (templates.length === 0) {
+    return "No tienes rutinas fijas. Créame una con, por ejemplo, «dormir de 00:30 a 08:45 de lunes a viernes».";
+  }
+
+  const lines = templates.map(async (template) => {
+    const icon = template.kind === "break" ? "☕" : "•";
+    const duration = template.estimatedMinutes
+      ? ` (${describeDuration(template.estimatedMinutes)})`
+      : "";
+    const frequency = await describeRoutineFrequency(template);
+    return `${icon} ${template.title} — ${frequency} a las ${template.startTime}${duration}`;
+  });
+
+  const resolved = await Promise.all(lines);
+  return `Rutinas fijas:\n${resolved.join("\n")}`;
 }

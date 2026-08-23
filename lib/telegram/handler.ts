@@ -16,7 +16,7 @@ import {
 import { completeTask } from "@/lib/tasks/service";
 import { getSettings, saveLastTask, savePendingProposal } from "@/lib/settings/service";
 import { resetScheduleNotifications } from "@/lib/notifications/service";
-import { createTemplate, describeRoutineFrequency, materializeTemplates } from "@/lib/routines/service";
+import { createTemplate, describeRoutineFrequency, describeTemplates, listActiveTemplates, materializeTemplates } from "@/lib/routines/service";
 import { buildRescheduleProposal, findSlotToday } from "@/lib/scheduling/propose";
 import { findMostSimilarTask } from "@/lib/text/similarity";
 import { shiftScheduledTasksFrom } from "@/lib/tasks/service";
@@ -43,6 +43,7 @@ Consultar
 • "¿Qué tengo pendiente hoy?"
 • "¿Qué tengo el viernes?"
 • "¿Cuándo tengo previsto hacer el gimnasio?"
+• "¿Qué rutinas tengo?" (o /rutinas)
 
 Modificar
 • "Mueve el gimnasio a las 19:00"
@@ -76,6 +77,11 @@ export async function handleTelegramMessage(
   }
   if (trimmed.startsWith("/help")) {
     return HELP_TEXT;
+  }
+  if (trimmed.startsWith("/rutinas")) {
+    const userId = await getLinkedUserId(db, chatId);
+    if (!userId) return LINK_INSTRUCTIONS;
+    return describeTemplates(await listActiveTemplates(db, userId));
   }
 
   const userId = await getLinkedUserId(db, chatId);
@@ -860,6 +866,8 @@ async function executeIntent(
       return queryPrioritiesReply(db, userId, timezone);
     case "query_task":
       return queryTaskReply(db, userId, intent.titleHint, timezone);
+    case "query_routines":
+      return describeTemplates(await listActiveTemplates(db, userId));
     case "unknown":
       return UNKNOWN_TEXT;
   }

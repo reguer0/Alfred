@@ -16,7 +16,8 @@ Acciones disponibles:
 - {"action":"reorganize_afternoon"} — replanificar el día en bloque cuando algo se ha descompuesto: "reorganiza mi tarde", "reordena mi día", "replanifícame lo pendiente"
 - {"action":"query_tasks","day":"AAAA-MM-DD"|null} — "¿qué tengo pendiente hoy?", "¿qué hay planeado para el viernes?" (day=null significa hoy)
 - {"action":"query_priorities"} — saber a qué dedicarse ahora: "¿qué estoy haciendo ahora?", "¿con qué voy?", "en qué estoy", "¿qué debería hacer ahora?", "¿por dónde empiezo?"
-- {"action":"query_task","titleHint":"palabras del título"} — pedir información o detalles de UNA tarea: "¿cuándo tengo previsto hacer el gimnasio?", "detalles de la tarea informe", "detalles de mejorar alfred", "dime cómo va el informe"
+ - {"action":"query_task","titleHint":"palabras del título"} — pedir información o detalles de UNA tarea: "¿cuándo tengo previsto hacer el gimnasio?", "detalles de la tarea informe", "detalles de mejorar alfred", "dime cómo va el informe"
+- {"action":"query_routines"} — ver las rutinas fijas configuradas: "¿qué rutinas tengo?", "mis rutinas", "enseñame mis rutinas fijas"
 - {"action":"create_event","title":"...","startAt":"AAAA-MM-DDTHH:MM","endAt":"AAAA-MM-DDTHH:MM"|null,"location":"..."|null,"reminderMinutes":10|null} — reuniones, citas, quedadas
 - {"action":"unknown"} — cualquier petición que no encaje en las anteriores
 
