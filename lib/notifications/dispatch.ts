@@ -87,17 +87,21 @@ async function alreadyNotified(
 async function recordNotification(
   db: Db,
   insert: NotificationInsert
-): Promise<boolean> {
-  const { error } = await db.from("notifications").insert(insert);
+): Promise<string | null> {
+  const { data, error } = await db
+    .from("notifications")
+    .insert(insert)
+    .select("id")
+    .single();
 
   if (error?.code === UNIQUE_VIOLATION) {
-    return false;
+    return null;
   }
   if (error) {
     throw new Error(error.message);
   }
 
-  return true;
+  return data.id;
 }
 
 async function collectTaskMessages(
@@ -308,10 +312,11 @@ async function deliver(
   let sent = 0;
 
   for (const message of messages) {
+    // Reserva ANTES de enviar: el índice único actúa de cerrojo y evita
+    // duplicados si dos dispatchers concurrentes escanean a la vez.
+    let reservedId: string | null = null;
     try {
-      await sendMessage(user.chatId, message.text);
-
-      const recorded = await recordNotification(db, {
+      reservedId = await recordNotification(db, {
         user_id: user.userId,
         task_id: message.taskId ?? null,
         event_id: message.eventId ?? null,
@@ -322,21 +327,37 @@ async function deliver(
         channel: "TELEGRAM",
       });
 
-      if (recorded) {
-        sent += 1;
-      }
+      if (!reservedId) continue; // otro dispatcher ya lo envió
+
+      await sendMessage(user.chatId, message.text);
+      sent += 1;
     } catch (cause) {
       console.error(`no se pudo enviar a ${user.chatId}:`, cause);
 
-      await recordNotification(db, {
-        user_id: user.userId,
-        task_id: message.taskId ?? null,
-        event_id: message.eventId ?? null,
-        type: message.type,
-        scheduled_at: now.toISOString(),
-        status: "FAILED",
-        channel: "TELEGRAM",
-      }).catch(() => undefined);
+      if (reservedId) {
+        try {
+          await db
+            .from("notifications")
+            .update({ status: "FAILED" })
+            .eq("id", reservedId);
+        } catch {
+          /* noop */
+        }
+      } else {
+        try {
+          await db.from("notifications").insert({
+            user_id: user.userId,
+            task_id: message.taskId ?? null,
+            event_id: message.eventId ?? null,
+            type: message.type,
+            scheduled_at: now.toISOString(),
+            status: "FAILED",
+            channel: "TELEGRAM",
+          });
+        } catch {
+          /* noop */
+        }
+      }
     }
   }
 
