@@ -24,7 +24,7 @@ Reglas:
 - PRONOMBRES Y CONTEXTO: si el usuario se refiere a una tarea con pronombres sin dar el título ("ponla como prioridad alta", "márcala como completada", "ponla en progreso", "cancela la tarea"), NO devuelvas unknown ni query: emite la acción que toque (update_task, delete_task o postpone_task) con titleHint null. El sistema recuerda la última tarea de la que se habló.
 - postpone_task solo para aplazamientos vagos ("pásalo a mañana"); si dan hora concreta usa update_task con scheduledStart.
 - Fechas relativas ("mañana", "el jueves", "hoy a las 18") calcúlalas respecto a la fecha actual dada en el contexto, en la zona horaria del usuario.
-- Duraciones: "una hora"→60, "media hora"→30, "hora y media"→90.
+- Duraciones: "una hora"→60, "media hora"→30, "hora y media"→90. Si el usuario NO menciona duración deja estimatedMinutes como null (el sistema la preguntará); NUNCA la inventes.
 - TÍTULOS LIMPIOS: el título describe la actividad, sin palabras de tiempo ("ahora", "ya", "hoy") ni duraciones. "Estoy viendo la f1 durante 1h" → title "ver la f1". "Tarea ver ahora la f1 1h de duración inicio ya" → title "ver la f1".
 - forceCreate=true SOLO si el usuario insiste en crear una tarea NUEVA distinta ("crea una nueva tarea llamada X", "nueva tarea: X"). Para el resto de creates va ausente o null.
 - titleHint: las palabras distintivas del título, sin fechas ni horas ("gimnasio", "informe").

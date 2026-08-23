@@ -466,6 +466,52 @@ export function runTaskAction(
   }
 }
 
+/**
+ * Empuja en cascada todas las tareas activas planificadas desde un instante
+ * dado: start/end += delta. Devuelve cuántas se movieron. Se usa cuando el
+ * usuario acepta "retrasa las siguientes" para encajar una tarea nueva.
+ */
+export async function shiftScheduledTasksFrom(
+  db: Db,
+  userId: string,
+  fromMs: number,
+  deltaMinutes: number,
+  excludeTaskId?: string
+): Promise<number> {
+  const fromIso = new Date(fromMs).toISOString();
+  const { data, error } = await db
+    .from("tasks")
+    .select("id,scheduled_start,scheduled_end")
+    .eq("user_id", userId)
+    .in("status", ["PENDING", "IN_PROGRESS"])
+    .gte("scheduled_start", fromIso);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const deltaMs = Math.round(deltaMinutes) * 60_000;
+  let moved = 0;
+
+  for (const row of data ?? []) {
+    if (!row.scheduled_start || row.id === excludeTaskId) continue;
+    const nextStart = new Date(Date.parse(row.scheduled_start) + deltaMs).toISOString();
+    const nextEnd = row.scheduled_end
+      ? new Date(Date.parse(row.scheduled_end) + deltaMs).toISOString()
+      : null;
+    const { error: updateError } = await db
+      .from("tasks")
+      .update({ scheduled_start: nextStart, scheduled_end: nextEnd })
+      .eq("id", row.id);
+    if (updateError) {
+      throw new Error(updateError.message);
+    }
+    moved += 1;
+  }
+
+  return moved;
+}
+
 export async function deleteTask(db: Db, userId: string, id: string): Promise<void> {
   const current = await getTask(db, userId, id);
 

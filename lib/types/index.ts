@@ -51,7 +51,11 @@ export interface PendingProposal {
   taskId: string;
   taskTitle: string;
   startIso: string;
-  reason: "overdue_slot" | "manual" | "confirm_create";
+  reason: "overdue_slot" | "manual" | "confirm_create" | "ask_duration" | "ask_conflict";
+  estimatedMinutes?: number | null;
+  startNow?: boolean;
+  conflictTaskId?: string | null;
+  deltaMinutes?: number | null;
 }
 
 export interface UserSettings {

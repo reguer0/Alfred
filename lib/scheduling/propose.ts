@@ -44,6 +44,76 @@ function tomorrowSameTime(task: Task, timezone: string): string | null {
 }
 
 /**
+ * Intervalos ocupados (eventos confirmados + tareas activas con hora) que
+ * solapan la ventana [fromMs, toMs]. Sirve tanto para el dispatcher como
+ * para colocar tareas nuevas en huecos libres.
+ */
+export async function collectBusyIntervals(
+  db: Db,
+  userId: string,
+  window: { fromMs: number; toMs: number },
+  excludeTaskId?: string
+): Promise<BusyInterval[]> {
+  const [events, tasks] = await Promise.all([
+    listEvents(db, userId, {
+      from: new Date(window.fromMs),
+      to: new Date(window.toMs),
+    }),
+    listTasks(db, userId),
+  ]);
+
+  const busy: BusyInterval[] = [];
+
+  for (const event of events) {
+    if (event.status !== "CONFIRMED") continue;
+    busy.push({
+      start: Date.parse(event.startAt),
+      end: Date.parse(event.endAt),
+    });
+  }
+
+  for (const other of tasks) {
+    if (excludeTaskId && other.id === excludeTaskId) continue;
+    if (!isActiveTaskStatus(other.status)) continue;
+    if (!other.scheduledStart || !other.scheduledEnd) continue;
+    const start = Date.parse(other.scheduledStart);
+    const end = Date.parse(other.scheduledEnd);
+    if (end <= window.fromMs || start >= window.toMs) continue;
+    busy.push({ start, end });
+  }
+
+  return busy;
+}
+
+/**
+ * Primer hueco libre hoy entre "now" y la revisión nocturna para una
+ * duración dada. Devuelve ISO o null si no cabe.
+ */
+export async function findSlotToday(
+  db: Db,
+  userId: string,
+  timezone: string,
+  eveningReviewTime: string,
+  neededMinutes: number,
+  now: Date
+): Promise<string | null> {
+  const dayKey = civilDateKeyIn(now, timezone);
+  const { to: dayEnd } = dayRangeInTz(now, timezone);
+  const planningEndIso = localNaiveToUtcIso(`${dayKey}T${eveningReviewTime}`, timezone);
+  const limit = Math.min(Date.parse(planningEndIso), Date.parse(dayEnd));
+
+  if (limit <= now.getTime()) return null;
+
+  const busy = await collectBusyIntervals(db, userId, {
+    fromMs: now.getTime(),
+    toMs: limit,
+  });
+  const slotMs = findFirstSlot(busy, now.getTime(), limit, neededMinutes);
+
+  return slotMs === null ? null : new Date(slotMs).toISOString();
+}
+
+/**
  * Propuesta de recolocación para una tarea atrasada: primer hueco libre hoy
  * (respetando eventos y otras tareas, hasta la revisión nocturna) o, si no
  * cabe, mañana a la misma hora. Si hay propuesta concreta y se pasa
@@ -65,35 +135,13 @@ export async function buildRescheduleProposal(
   const limit = Math.min(Date.parse(planningEndIso), Date.parse(dayEnd));
 
   if (limit > now.getTime()) {
-    const [events, tasks] = await Promise.all([
-      listEvents(db, userId, {
-        from: new Date(now.getTime()),
-        to: new Date(limit),
-      }),
-      listTasks(db, userId),
-    ]);
-
-    const busy: BusyInterval[] = [];
-
-    for (const event of events) {
-      if (event.status !== "CONFIRMED") continue;
-      busy.push({
-        start: Date.parse(event.startAt),
-        end: Date.parse(event.endAt),
-      });
-    }
-
-    for (const other of tasks) {
-      if (other.id === task.id) continue;
-      if (!isActiveTaskStatus(other.status)) continue;
-      if (!other.scheduledStart || !other.scheduledEnd) continue;
-      busy.push({
-        start: Date.parse(other.scheduledStart),
-        end: Date.parse(other.scheduledEnd),
-      });
-    }
-
-    const slotMs = findFirstSlot(busy, now.getTime(), limit, neededMinutes);
+    const slotMs = await (async () => {
+      const busy = await collectBusyIntervals(db, userId, {
+        fromMs: now.getTime(),
+        toMs: limit,
+      }, task.id);
+      return findFirstSlot(busy, now.getTime(), limit, neededMinutes);
+    })();
 
     if (slotMs !== null) {
       const startIso = new Date(slotMs).toISOString();

@@ -20,9 +20,24 @@ function toPendingProposal(value: Database["public"]["Tables"]["user_settings"][
       reason:
         candidate.reason === "manual" ||
         candidate.reason === "overdue_slot" ||
-        candidate.reason === "confirm_create"
+        candidate.reason === "confirm_create" ||
+        candidate.reason === "ask_duration" ||
+        candidate.reason === "ask_conflict"
           ? candidate.reason
           : "manual",
+      estimatedMinutes:
+        typeof candidate.estimatedMinutes === "number"
+          ? candidate.estimatedMinutes
+          : null,
+      startNow: candidate.startNow === true,
+      conflictTaskId:
+        typeof candidate.conflictTaskId === "string"
+          ? candidate.conflictTaskId
+          : null,
+      deltaMinutes:
+        typeof candidate.deltaMinutes === "number"
+          ? candidate.deltaMinutes
+          : null,
     };
   }
   return null;

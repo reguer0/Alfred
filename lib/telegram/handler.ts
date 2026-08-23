@@ -13,8 +13,10 @@ import {
   updateTask,
 } from "@/lib/tasks/service";
 import { getSettings, saveLastTask, savePendingProposal } from "@/lib/settings/service";
-import { buildRescheduleProposal } from "@/lib/scheduling/propose";
+import { buildRescheduleProposal, findSlotToday } from "@/lib/scheduling/propose";
 import { findMostSimilarTask } from "@/lib/text/similarity";
+import { shiftScheduledTasksFrom } from "@/lib/tasks/service";
+import { parseDurationText } from "@/lib/utils/duration-parse";
 import { parseIntoIntent } from "@/lib/ai/parser";
 import type { Intent } from "@/lib/telegram/intents";
 import { getLinkedUserId, linkChatByCode } from "@/lib/telegram/linking";
@@ -80,15 +82,15 @@ export async function handleTelegramMessage(
   // Respuesta corta (sí/no) a una propuesta pendiente: no pasa por el parser.
   const pendingProposal = settings.pendingProposal;
   if (pendingProposal) {
-    const answer = classifyShortAnswer(trimmed);
-    if (answer) {
-      return settlePendingProposal(
-        db,
-        userId,
-        pendingProposal,
-        answer,
-        settings.timezone
-      );
+    const handled = await handlePendingContext(
+      db,
+      userId,
+      settings.timezone,
+      pendingProposal,
+      trimmed
+    );
+    if (handled !== null) {
+      return handled;
     }
   }
 
@@ -103,14 +105,8 @@ export async function handleTelegramMessage(
     return "No he entendido el mensaje. Prueba con /help para ver ejemplos.";
   }
 
-  try {
-    const replies: string[] = [];
-    for (const intent of intents) {
-      replies.push(await executeIntent(db, userId, intent, settings.timezone));
-    }
-
-    // Una acción que ya no es la consulta deja obsoleta cualquier
-    // propuesta anterior que no se haya regenerado en este turno.
+    // Las acciones nuevas dejan obsoleta cualquier propuesta ANTERIOR al
+    // turno (las que el propio turno pueda crear se guardan después).
     const touchesTasks = intents.some(
       (intent) =>
         intent.action !== "unknown" &&
@@ -121,8 +117,13 @@ export async function handleTelegramMessage(
       await savePendingProposal(db, userId, null).catch(() => undefined);
     }
 
-    return replies.join("\n");
-  } catch (cause) {
+    try {
+      const replies: string[] = [];
+      for (const intent of intents) {
+        replies.push(await executeIntent(db, userId, intent, settings.timezone));
+      }
+      return replies.join("\n");
+    } catch (cause) {
     console.error("intent error:", cause);
     return cause instanceof Error && cause.message
       ? `⚠️ ${cause.message}`
@@ -150,6 +151,305 @@ function classifyShortAnswer(text: string): "yes" | "no" | null {
   return null;
 }
 
+/**
+ * Contextos con respuesta pendiente (propuesta de hueco, duración que
+ * falta, conflicto de solapamiento). Devuelve la respuesta si el mensaje
+ * era para ese contexto, o null para seguir con el parser normal.
+ */
+async function handlePendingContext(
+  db: Db,
+  userId: string,
+  timezone: string,
+  proposal: PendingProposal,
+  raw: string
+): Promise<string | null> {
+  if (proposal.reason === "ask_duration") {
+    const minutes = parseDurationText(raw);
+    if (minutes !== null) {
+      return finalizeCreateFromDraft(db, userId, timezone, {
+        ...proposal,
+        estimatedMinutes: minutes,
+      });
+    }
+
+    const answer = classifyShortAnswer(raw);
+    if (answer === "no") {
+      await savePendingProposal(db, userId, null).catch(() => undefined);
+      return `Vale, no creo "${proposal.taskTitle}".`;
+    }
+    if (answer === "yes") {
+      return `Necesito una duración: di "30 min", "1 hora", "hora y media"...`;
+    }
+
+    // No parece una respuesta al contexto: sigue el flujo normal.
+    return null;
+  }
+
+  if (proposal.reason === "ask_conflict") {
+    const reply = await settleConflictAnswer(db, userId, timezone, proposal, raw);
+    if (reply !== null) return reply;
+
+    const answer = classifyShortAnswer(raw);
+    if (answer === "no") {
+      await savePendingProposal(db, userId, null).catch(() => undefined);
+      return `Vale, no creo "${proposal.taskTitle}".`;
+    }
+
+    // Cualquier otra cosa se procesa con normalidad.
+    return null;
+  }
+
+  const answer = classifyShortAnswer(raw);
+  if (answer) {
+    return settlePendingProposal(db, userId, proposal, answer, timezone);
+  }
+
+  return null;
+}
+
+async function findFirstOverlap(
+  db: Db,
+  userId: string,
+  startIso: string,
+  durationMinutes: number,
+  excludeTaskId?: string
+): Promise<Task | null> {
+  const startMs = Date.parse(startIso);
+  const endMs = startMs + durationMinutes * 60_000;
+
+  const tasks = await listTasks(db, userId);
+  const hits = tasks.filter(
+    (task) =>
+      task.id !== excludeTaskId &&
+      isActiveTask(task) &&
+      task.scheduledStart &&
+      task.scheduledEnd &&
+      Date.parse(task.scheduledStart) < endMs &&
+      Date.parse(task.scheduledEnd) > startMs
+  );
+
+  return (
+    hits.sort((a, b) => a.scheduledStart!.localeCompare(b.scheduledStart!))[0] ??
+    null
+  );
+}
+
+/**
+ * Pipeline común de creación cuando ya hay título y duración:
+ * coloca en hueco libre si falta hora y detecta solapamientos antes de
+ * escribir nada en la base de datos.
+ */
+async function finalizeCreateFromDraft(
+  db: Db,
+  userId: string,
+  timezone: string,
+  draft: PendingProposal & { estimatedMinutes: number }
+): Promise<string> {
+  const settings = await getSettings(db, userId);
+
+  let startIso = draft.startNow
+    ? new Date().toISOString()
+    : draft.startIso || "";
+
+  // Sin hora concreta: hueco óptimo libre hoy.
+  if (!startIso && !draft.startNow) {
+    const slot = await findSlotToday(
+      db,
+      userId,
+      settings.timezone,
+      settings.eveningReviewTime,
+      draft.estimatedMinutes,
+      new Date()
+    );
+
+    if (slot) {
+      startIso = slot;
+    } else {
+      await savePendingProposal(db, userId, {
+        taskId: "",
+        taskTitle: draft.taskTitle,
+        startIso: "",
+        reason: "ask_conflict",
+        estimatedMinutes: draft.estimatedMinutes,
+        startNow: false,
+        conflictTaskId: null,
+        deltaMinutes: null,
+      });
+      return `Hoy ya no cabe "${draft.taskTitle}" (${describeDuration(draft.estimatedMinutes)}). Di "mañana" para dejarla mañana a primera hora o "sin hora" para dejarla sin planificar.`;
+    }
+  }
+
+  // Con hora concreta: ¿solapa con algo?
+  if (startIso) {
+    const overlap = await findFirstOverlap(
+      db,
+      userId,
+      startIso,
+      draft.estimatedMinutes
+    );
+
+    if (overlap) {
+      const overlapStartMs = Date.parse(overlap.scheduledStart!);
+      const endMs = Date.parse(startIso) + draft.estimatedMinutes * 60_000;
+      const deltaMinutes = Math.max(5, Math.ceil((endMs - overlapStartMs) / 300_000) * 5);
+      const fitMinutes = Math.floor((overlapStartMs - Date.parse(startIso)) / 60_000);
+
+      await savePendingProposal(db, userId, {
+        taskId: "",
+        taskTitle: draft.taskTitle,
+        startIso,
+        reason: "ask_conflict",
+        estimatedMinutes: draft.estimatedMinutes,
+        startNow: draft.startNow ?? false,
+        conflictTaskId: overlap.id,
+        deltaMinutes,
+      });
+
+      const time = formatTimeIn(startIso, timezone);
+      if (fitMinutes >= 5) {
+        return `"${draft.taskTitle}" a las ${time} choca con "${overlap.title}" (${formatTimeIn(overlap.scheduledStart!, timezone)}). Opciones:\n• "retrasa" → la empujo a ella y a las siguientes ${deltaMinutes} min\n• "quita" → "${overlap.title}" se queda sin hora\n• "reduce" → "${draft.taskTitle}" dura ${fitMinutes} min y acaba justo al empezar ella`;
+      }
+      return `"${draft.taskTitle}" a las ${time} da justo con "${overlap.title}". Opciones:\n• "retrasa" → empujo "${overlap.title}" y siguientes ${deltaMinutes} min\n• "sin hora" → la dejo sin planificar`;
+    }
+  }
+
+  return createTaskFromDraft(db, userId, timezone, { ...draft, startIso });
+}
+
+async function createTaskFromDraft(
+  db: Db,
+  userId: string,
+  timezone: string,
+  draft: PendingProposal & { estimatedMinutes: number }
+): Promise<string> {
+  const scheduledStart = draft.startIso || null;
+  const scheduledEnd = scheduledStart
+    ? new Date(Date.parse(scheduledStart) + draft.estimatedMinutes * 60_000).toISOString()
+    : null;
+
+  const task = await createTask(db, userId, {
+    title: draft.taskTitle,
+    status: draft.startNow ? "IN_PROGRESS" : "PENDING",
+    priority: "MEDIUM",
+    description: null,
+    estimatedMinutes: draft.estimatedMinutes,
+    scheduledStart: scheduledStart ? new Date(scheduledStart) : null,
+    scheduledEnd: scheduledEnd ? new Date(scheduledEnd) : null,
+    deadline: null,
+    recurrence: null,
+  });
+  await rememberTask(db, userId, task.id);
+  await savePendingProposal(db, userId, null).catch(() => undefined);
+
+  const where = scheduledStart
+    ? ` para ${describeInstant(task.scheduledStart, timezone)}`
+    : "";
+  return `Tarea "${task.title}" creada${where} — ${describeDuration(draft.estimatedMinutes)}.`;
+}
+
+async function settleConflictAnswer(
+  db: Db,
+  userId: string,
+  timezone: string,
+  proposal: PendingProposal,
+  raw: string
+): Promise<string | null> {
+  const clean = normalizeText(raw);
+  const draft: PendingProposal & { estimatedMinutes: number } = {
+    ...proposal,
+    estimatedMinutes: proposal.estimatedMinutes ?? 60,
+  };
+
+  // Sin hueco hoy: opciones distintas ("mañana" / "sin hora").
+  if (!proposal.startIso && !proposal.conflictTaskId) {
+    if (/manana/.test(clean)) {
+      const tomorrow = new Date();
+      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+      const dayKey = civilDateKeyIn(tomorrow, timezone);
+      return createTaskFromDraft(db, userId, timezone, {
+        ...draft,
+        startIso: localNaiveToUtcIso(`${dayKey}T09:00`, timezone),
+        startNow: false,
+      });
+    }
+    if (/sin hora|quit|descart|luego/.test(clean)) {
+      return createTaskFromDraft(db, userId, timezone, { ...draft, startIso: "" });
+    }
+    return null;
+  }
+
+  if (/retras|desplaz|empuj|mueve/.test(clean)) {
+    const created = await createTask(db, userId, {
+      title: draft.taskTitle,
+      status: draft.startNow ? "IN_PROGRESS" : "PENDING",
+      priority: "MEDIUM",
+      description: null,
+      estimatedMinutes: draft.estimatedMinutes,
+      scheduledStart: draft.startIso ? new Date(draft.startIso) : null,
+      scheduledEnd: draft.startIso
+        ? new Date(Date.parse(draft.startIso) + draft.estimatedMinutes * 60_000)
+        : null,
+      deadline: null,
+      recurrence: null,
+    });
+
+    let shifted = 0;
+    if (proposal.conflictTaskId && proposal.deltaMinutes) {
+      const conflictTask = (await listTasks(db, userId)).find(
+        (task) => task.id === proposal.conflictTaskId
+      );
+      const fromMs = Date.parse(conflictTask?.scheduledStart ?? proposal.startIso);
+      shifted = await shiftScheduledTasksFrom(
+        db,
+        userId,
+        fromMs,
+        proposal.deltaMinutes,
+        created.id
+      );
+    }
+
+    await rememberTask(db, userId, created.id);
+    await savePendingProposal(db, userId, null).catch(() => undefined);
+    return `Tarea "${created.title}" creada${shifted > 0 ? `, he retrasado ${shifted} tareas posteriores` : ""}.`;
+  }
+
+  if (/sin hora|quit|fuera|descart/.test(clean)) {
+    // El conflicto es con otra tarea existente: esa queda sin hora.
+    if (proposal.conflictTaskId) {
+      await updateTask(db, userId, proposal.conflictTaskId, {
+        scheduledStart: null,
+        scheduledEnd: null,
+      });
+    }
+    const created = await createTaskFromDraft(db, userId, timezone, draft);
+    const freed = proposal.conflictTaskId
+      ? `\n"${(await listTasks(db, userId)).find((t) => t.id === proposal.conflictTaskId)?.title ?? "la otra"}" se quedó sin hora.`
+      : "";
+    return `${created}${freed}`;
+  }
+
+  if (/reduc|acort|ajust|menos/.test(clean) && proposal.conflictTaskId) {
+    const conflict = (await listTasks(db, userId)).find(
+      (task) => task.id === proposal.conflictTaskId
+    );
+    if (!conflict?.scheduledStart) {
+      return createTaskFromDraft(db, userId, timezone, draft);
+    }
+    const fitMinutes = Math.floor(
+      (Date.parse(conflict.scheduledStart) - Date.parse(proposal.startIso)) / 60_000
+    );
+    if (fitMinutes < 5) {
+      return `No cabe ni reducida: "${conflict.title}" empieza justo. Di "retrasa" o "sin hora".`;
+    }
+    return createTaskFromDraft(db, userId, timezone, {
+      ...draft,
+      estimatedMinutes: fitMinutes,
+    });
+  }
+
+  return null;
+}
+
 async function settlePendingProposal(
   db: Db,
   userId: string,
@@ -165,21 +465,23 @@ async function settlePendingProposal(
       : `Vale, "${proposal.taskTitle}" se queda como está. Dime qué hacemos: otra hora ("ponla a las 17"), mañana o cancelarla.`;
   }
 
-  // Confirmación de creación ("¿la creo y la pongo en marcha?").
+  // Confirmación de creación: puede encadenar pregunta de duración.
   if (proposal.reason === "confirm_create") {
-    const created = await createTask(db, userId, {
-      title: proposal.taskTitle,
-      status: "IN_PROGRESS",
-      priority: "MEDIUM",
-      description: null,
-      estimatedMinutes: null,
-      scheduledStart: new Date(),
-      scheduledEnd: null,
-      deadline: null,
-      recurrence: null,
+    if (!proposal.estimatedMinutes) {
+      await savePendingProposal(db, userId, {
+        taskId: "",
+        taskTitle: proposal.taskTitle,
+        startIso: "",
+        reason: "ask_duration",
+        estimatedMinutes: null,
+        startNow: true,
+      });
+      return `¿Cuánto durará "${proposal.taskTitle}"? (p. ej. "30 min" o "1 hora")`;
+    }
+    return finalizeCreateFromDraft(db, userId, timezone, {
+      ...proposal,
+      estimatedMinutes: proposal.estimatedMinutes,
     });
-    await rememberTask(db, userId, created.id);
-    return `Tarea "${created.title}" creada y en marcha.`;
   }
 
   try {
@@ -327,49 +629,37 @@ async function createTaskReply(
     return `No tengo ninguna tarea "${intent.title}". ¿La creo y la pongo en marcha ahora? Di "sí" o "no".`;
   }
 
-  const scheduledStart = intent.scheduledStart
-    ? localNaiveToUtcIso(intent.scheduledStart, timezone)
-    : startNow
-      ? new Date().toISOString()
-      : null;
+  // Duración obligatoria: sin ella no se pueden calcular huecos ni solapes.
+  if (!intent.estimatedMinutes) {
+    const plannedStart = intent.scheduledStart
+      ? localNaiveToUtcIso(intent.scheduledStart, timezone)
+      : startNow
+        ? new Date().toISOString()
+        : "";
+    await savePendingProposal(db, userId, {
+      taskId: "",
+      taskTitle: intent.title,
+      startIso: plannedStart,
+      reason: "ask_duration",
+      estimatedMinutes: null,
+      startNow,
+    });
+    return `¿Cuánto durará "${intent.title}"? (p. ej. "30 min" o "1 hora")`;
+  }
 
-  const scheduledEnd =
-    scheduledStart && intent.estimatedMinutes
-      ? new Date(
-          new Date(scheduledStart).getTime() + intent.estimatedMinutes * 60_000
-        ).toISOString()
-      : null;
-
-  const task = await createTask(db, userId, {
-    title: intent.title,
-    status: startNow ? "IN_PROGRESS" : "PENDING",
-    priority: intent.priority ?? "MEDIUM",
-    description: intent.description ?? null,
-    estimatedMinutes: intent.estimatedMinutes ?? null,
-    scheduledStart: scheduledStart ? new Date(scheduledStart) : null,
-    scheduledEnd: scheduledEnd ? new Date(scheduledEnd) : null,
-    deadline: intent.deadline ? new Date(localNaiveToUtcIso(intent.deadline, timezone)) : null,
-    recurrence: intent.recurrence ?? null,
+  // Con duración conocida: hueco óptimo si falta hora + control de solapes.
+  return finalizeCreateFromDraft(db, userId, timezone, {
+    taskId: "",
+    taskTitle: intent.title,
+    startIso: intent.scheduledStart
+      ? localNaiveToUtcIso(intent.scheduledStart, timezone)
+      : startNow
+        ? new Date().toISOString()
+        : "",
+    reason: "manual",
+    estimatedMinutes: intent.estimatedMinutes,
+    startNow,
   });
-  await rememberTask(db, userId, task.id);
-
-  const details: string[] = [];
-  if (task.scheduledStart && !startNow) {
-    details.push(`para ${describeInstant(task.scheduledStart, timezone)}`);
-  }
-  if (task.deadline) {
-    details.push(`límite ${describeInstant(task.deadline, timezone)}`);
-  }
-  if (intent.priority && intent.priority !== "MEDIUM") {
-    details.push(`prioridad ${PRIORITY_LABELS[intent.priority]}`);
-  }
-  if (task.recurrence) {
-    details.push(`se repite ${RECURRENCE_LABELS[task.recurrence]}`);
-  }
-
-  const suffix = details.length > 0 ? ` ${details.join(", ")}` : "";
-  const verb = startNow ? "en marcha" : "creada";
-  return `Tarea "${task.title}" ${verb}${suffix}.`;
 }
 
 async function createEventReply(
@@ -584,6 +874,7 @@ interface BoardRow {
   icon: string;
   title: string;
   statusLabel: string;
+  minutes: number | null;
 }
 
 function boardIcon(status: Task["status"]): string {
@@ -592,8 +883,9 @@ function boardIcon(status: Task["status"]): string {
   return "○";
 }
 
-function boardStatus(status: Task["status"]): string {
-  return STATUS_LABELS[status].toUpperCase();
+function boardStatus(status: Task["status"], minutes: number | null): string {
+  const label = STATUS_LABELS[status].toUpperCase();
+  return minutes ? `${label} · ${describeDuration(minutes)}` : label;
 }
 
 function boardTitle(title: string): string {
@@ -629,7 +921,8 @@ async function renderDayBoard(
       startAt: task.scheduledStart,
       icon: boardIcon(task.status),
       title: task.title,
-      statusLabel: boardStatus(task.status),
+      statusLabel: boardStatus(task.status, task.estimatedMinutes),
+      minutes: task.estimatedMinutes,
     });
   }
 
@@ -640,6 +933,7 @@ async function renderDayBoard(
       icon: "─",
       title: event.title,
       statusLabel: "",
+      minutes: null,
     });
   }
 
@@ -683,7 +977,7 @@ async function renderDayBoard(
     lines.push("");
     lines.push("SIN PLANIFICAR");
     for (const task of unscheduled) {
-      lines.push(`${boardIcon(task.status)} ${boardTitle(task.title)}  ${boardStatus(task.status)}`.trimEnd());
+      lines.push(`${boardIcon(task.status)} ${boardTitle(task.title)}  ${boardStatus(task.status, task.estimatedMinutes)}`.trimEnd());
     }
   }
 
