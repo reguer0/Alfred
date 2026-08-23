@@ -351,23 +351,18 @@ async function deleteItemReply(
   itemType: "task" | "event"
 ): Promise<string> {
   const cleanHint = hint?.trim() ?? "";
-  if (cleanHint.length < 3) {
+  if (cleanHint.length < MIN_HINT_LENGTH) {
     return ASK_WHICH_ITEM;
   }
 
   if (itemType !== "event") {
-    const task =
-      cleanHint.length >= 3
-        ? await findTaskByHint(db, userId, cleanHint)
-        : await resolveTargetTask(db, userId, null);
+    const task = await findTaskByHint(db, userId, cleanHint);
     if (task) {
       await deleteTask(db, userId, task.id);
       return `Eliminada la tarea: ${task.title}`;
     }
     if (itemType === "task") {
-      return cleanHint.length >= 3
-        ? `No encuentro ninguna tarea que coincida con "${cleanHint}".`
-        : ASK_WHICH_ITEM;
+      return `No encuentro ninguna tarea que coincida con "${cleanHint}". ${await activeTitlesLine(db, userId)}`;
     }
   }
 
@@ -394,8 +389,8 @@ async function updateItemReply(
 
   const current = await resolveTargetTask(db, userId, intent.titleHint);
   if (!current) {
-    return intent.titleHint && intent.titleHint.trim().length >= 3
-      ? `No encuentro ninguna tarea que coincida con "${intent.titleHint.trim()}".`
+    return intent.titleHint && intent.titleHint.trim().length >= MIN_HINT_LENGTH
+      ? `No encuentro ninguna tarea que coincida con "${intent.titleHint.trim()}". ${await activeTitlesLine(db, userId)}`
       : ASK_WHICH_ITEM;
   }
   await rememberTask(db, userId, current.id);
@@ -503,8 +498,8 @@ async function postponeTaskReply(
 ): Promise<string> {
   const task = await resolveTargetTask(db, userId, hint);
   if (!task) {
-    return hint && hint.trim().length >= 3
-      ? `No encuentro ninguna tarea que coincida con "${hint.trim()}".`
+    return hint && hint.trim().length >= MIN_HINT_LENGTH
+      ? `No encuentro ninguna tarea que coincida con "${hint.trim()}". ${await activeTitlesLine(db, userId)}`
       : ASK_WHICH_ITEM;
   }
   await rememberTask(db, userId, task.id);
@@ -670,8 +665,8 @@ async function queryTaskReply(
   const task = await resolveTargetTask(db, userId, hint);
 
   if (!task) {
-    return hint && hint.trim().length >= 3
-      ? `No encuentro ninguna tarea que coincida con "${hint.trim()}".`
+    return hint && hint.trim().length >= MIN_HINT_LENGTH
+      ? `No encuentro ninguna tarea que coincida con "${hint.trim()}". ${await activeTitlesLine(db, userId)}`
       : "¿De qué tarea quieres información? Dime su título aproximado.";
   }
   await rememberTask(db, userId, task.id);
@@ -713,19 +708,45 @@ function normalizeText(value: string): string {
 
 const ASK_WHICH_ITEM = "¿A qué tarea te refieres? Dime su título aproximado.";
 
+const MIN_HINT_LENGTH = 2;
+
 function isActiveTask(task: Task): boolean {
   return task.status === "PENDING" || task.status === "IN_PROGRESS";
 }
 
+const HINT_STOPWORDS = new Set([
+  "de", "del", "la", "el", "los", "las", "un", "una", "y", "o",
+  "a", "al", "para", "mi", "tu", "su", "tarea", "evento",
+]);
+
+/** Palabras con significado del hint: sin stopwords; admite cortas tipo "f1". */
+function meaningfulTokens(needle: string): string[] {
+  return needle
+    .split(/\s+/)
+    .filter((word) => word.length > 0 && !HINT_STOPWORDS.has(word));
+}
+
 function filterMatches<T extends { title: string }>(items: T[], hint: string): T[] {
   const needle = normalizeText(hint.trim());
+  if (!needle) return [];
+
   const full = items.filter((item) => normalizeText(item.title).includes(needle));
   if (full.length > 0) {
     return full;
   }
 
-  const words = needle.split(/\s+/).filter((word) => word.length >= 4);
-  for (const word of words) {
+  // Frase completa sin stopwords ("de f1" → "f1").
+  const tokens = meaningfulTokens(needle);
+  const joined = tokens.join(" ");
+  if (joined && joined !== needle) {
+    const phrase = items.filter((item) => normalizeText(item.title).includes(joined));
+    if (phrase.length > 0) {
+      return phrase;
+    }
+  }
+
+  // Token a token: palabras de 3+ letras o cortas con números ("f1").
+  for (const word of tokens.filter((w) => w.length >= 3 || /\d/.test(w))) {
     const partial = items.filter((item) => normalizeText(item.title).includes(word));
     if (partial.length > 0) {
       return partial;
@@ -733,6 +754,16 @@ function filterMatches<T extends { title: string }>(items: T[], hint: string): T
   }
 
   return [];
+}
+
+async function activeTitlesLine(db: Db, userId: string): Promise<string> {
+  const tasks = await listTasks(db, userId);
+  const active = tasks
+    .filter((task) => isActiveTask(task))
+    .slice(0, 5)
+    .map((task) => `"${task.title}"`);
+
+  return active.length > 0 ? `Tareas activas: ${active.join(", ")}.` : "No tienes tareas activas.";
 }
 
 async function findTaskByHint(db: Db, userId: string, hint: string): Promise<Task | null> {
@@ -751,7 +782,7 @@ async function resolveTargetTask(
   hint: string | null | undefined
 ): Promise<Task | null> {
   const cleanHint = hint?.trim() ?? "";
-  if (cleanHint.length >= 3) {
+  if (cleanHint.length >= MIN_HINT_LENGTH) {
     return findTaskByHint(db, userId, cleanHint);
   }
 
