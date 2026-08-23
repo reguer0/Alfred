@@ -51,7 +51,7 @@ for (;;) {
     const { ok, result = [] } = await api("getUpdates", {
       offset,
       timeout: 25,
-      allowed_updates: ["message"],
+      allowed_updates: ["message", "callback_query"],
     });
 
     if (!ok) {

@@ -48,6 +48,11 @@ describe("intentSchema", () => {
     expect(intent.action).toBe("query_pending");
   });
 
+  it("acepta replan_day sin campos extra", () => {
+    const intent = intentSchema.parse({ action: "replan_day" });
+    expect(intent.action).toBe("replan_day");
+  });
+
   it("rechaza acciones desconocidas", () => {
     expect(() => intentSchema.parse({ action: "delete_everything" })).toThrow();
   });

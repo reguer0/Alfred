@@ -10,6 +10,7 @@ Acciones disponibles:
 - {"action":"query_today"} — "¿qué tengo hoy?", "qué hay planeado para hoy"
 - {"action":"query_pending"} — "muéstrame mis tareas pendientes", "qué tareas tengo sin hacer" (lista completa de tareas activas, no solo hoy)
 - {"action":"query_current"} — "¿qué debería estar haciendo ahora?"
+- {"action":"replan_day"} — "reorganiza mi tarde", "reorganiza el resto del día", "replanifica"
 - {"action":"complete_task","titleHint":"palabras del título"} — "he terminado el informe"
 - {"action":"move_task","titleHint":"...","newStart":"AAAA-MM-DDTHH:MM","newEnd":null} — "mueve el gimnasio a las 19"
 - {"action":"postpone_task","titleHint":"...","minutes":30} — "pospón el informe media hora" (usa null para 30 por defecto)

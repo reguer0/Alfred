@@ -39,6 +39,30 @@ export async function sendMessage(chatId: number | string, text: string): Promis
   });
 }
 
+export interface InlineButton {
+  text: string;
+  callback_data: string;
+}
+
+export type InlineKeyboard = InlineButton[][];
+
+export async function sendMessageWithKeyboard(
+  chatId: number | string,
+  text: string,
+  keyboard: InlineKeyboard
+): Promise<void> {
+  await call("sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: keyboard },
+  });
+}
+
+export async function answerCallbackQuery(callbackQueryId: string): Promise<void> {
+  await call("answerCallbackQuery", { callback_query_id: callbackQueryId });
+}
+
 export async function getMe(): Promise<{ username: string }> {
   return call<{ username: string }>("getMe");
 }
@@ -47,7 +71,7 @@ export async function setWebhook(url: string, secret: string): Promise<void> {
   await call("setWebhook", {
     url,
     secret_token: secret,
-    allowed_updates: ["message"],
+    allowed_updates: ["message", "callback_query"],
   });
 }
 

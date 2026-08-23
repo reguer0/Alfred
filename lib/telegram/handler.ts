@@ -8,7 +8,18 @@ import { createTask, listTasks, runTaskAction } from "@/lib/tasks/service";
 import { getSettings } from "@/lib/settings/service";
 import { parseIntoIntent } from "@/lib/ai/parser";
 import type { Intent } from "@/lib/telegram/intents";
-import { getLinkedUserId, linkChatByCode } from "@/lib/telegram/linking";
+import {
+  getLinkedUserId,
+  linkChatByCode,
+} from "@/lib/telegram/linking";
+import type { InlineKeyboard } from "@/lib/telegram/api";
+import { buildReplanProposal } from "@/lib/replan/plan";
+import {
+  applyProposalMoves,
+  deleteProposal,
+  getProposal,
+  saveProposal,
+} from "@/lib/replan/service";
 import { civilDateKeyIn, dayRangeInTz, localNaiveToUtcIso } from "@/lib/utils/date";
 import { describeDuration } from "@/lib/utils/duration";
 import type { Db } from "@/lib/supabase/types";
@@ -21,10 +32,19 @@ const HELP_TEXT = `Puedes decirme cosas como:
 • "¿Qué tengo hoy?"
 • "Muéstrame mis tareas pendientes"
 • "¿Qué debería estar haciendo?"
+• "Reorganiza mi tarde"
 • "He terminado el informe"
 • "Mueve el gimnasio a las 19"
 • "Pospón el informe 30 minutos"
 • "Cancela la reunión con Carlos"`;
+
+/**
+ * Respuesta del bot: texto simple o texto + teclado inline (p. ej.
+ * [Aceptar]/[Modificar] en la replanificación).
+ */
+export type TelegramReply =
+  | string
+  | { text: string; keyboard?: InlineKeyboard };
 
 const LINK_INSTRUCTIONS = `Hola. Para usar Alfred necesito vincular esta cuenta con tu dashboard.
 
@@ -36,7 +56,7 @@ export async function handleTelegramMessage(
   db: Db,
   chatId: number,
   text: string
-): Promise<string> {
+): Promise<TelegramReply> {
   const trimmed = text.trim();
 
   if (trimmed.startsWith("/start")) {
@@ -66,13 +86,54 @@ export async function handleTelegramMessage(
   }
 
   try {
-    return await executeIntent(db, userId, intent, settings.timezone);
+    return await executeIntent(db, userId, chatId, intent, settings.timezone);
   } catch (cause) {
     console.error("intent error:", cause);
     return cause instanceof Error && cause.message
       ? `⚠️ ${cause.message}`
       : "⚠️ No he podido hacer eso. Inténtalo de nuevo.";
   }
+}
+
+/**
+ * Gestiona los callbacks de los botones inline (p. ej. [Aceptar] /
+ * [Modificar] de la replanificación §23). data tiene formato "kind:id".
+ */
+export async function handleTelegramCallback(
+  db: Db,
+  chatId: number,
+  data: string
+): Promise<TelegramReply> {
+  const userId = await getLinkedUserId(db, chatId);
+  if (!userId) {
+    return LINK_INSTRUCTIONS;
+  }
+
+  const [kind, proposalId] = data.split(":");
+
+  if ((kind !== "replan_accept" && kind !== "replan_edit") || !proposalId) {
+    return "No entiendo esa acción.";
+  }
+
+  const proposal = await getProposal(db, proposalId, String(chatId));
+
+  if (kind === "replan_edit") {
+    await deleteProposal(db, proposal.id);
+    return 'Vale, he descartado la propuesta. Puedes ajustarlo a mano: por ejemplo, "mueve el gimnasio a las 19".';
+  }
+
+  const applied = await applyProposalMoves(
+    db,
+    proposal.userId,
+    proposal.payload.moves
+  );
+  await deleteProposal(db, proposal.id);
+
+  if (applied.length === 0) {
+    return "No había cambios que aplicar.";
+  }
+
+  return `✅ Plan aplicado: ${applied.length} ${applied.length === 1 ? "tarea reprogramada" : "tareas reprogramadas"}.`;
 }
 
 async function handleStart(db: Db, chatId: number, text: string): Promise<string> {
@@ -94,9 +155,10 @@ async function handleStart(db: Db, chatId: number, text: string): Promise<string
 async function executeIntent(
   db: Db,
   userId: string,
+  chatId: number,
   intent: Intent,
   timezone: string
-): Promise<string> {
+): Promise<TelegramReply> {
   switch (intent.action) {
     case "create_task":
       return createTaskReply(db, userId, intent, timezone);
@@ -108,6 +170,8 @@ async function executeIntent(
       return queryPendingReply(db, userId, timezone);
     case "query_current":
       return queryCurrentReply(db, userId, timezone);
+    case "replan_day":
+      return replanDayReply(db, userId, chatId, timezone);
     case "complete_task":
       return completeTaskReply(db, userId, intent.titleHint);
     case "move_task":
@@ -300,6 +364,86 @@ async function queryCurrentReply(
 
   const minutes = Math.max(0, Math.round(hoy.current.minutesLeft));
   return `Ahora te toca: ${hoy.current.task.title} (te quedan ${describeDuration(minutes)}).`;
+}
+
+/**
+ * Replanificación (§23, §24): propone recolocar las tareas del resto del
+ * día tras un retraso, sin tocar las reuniones fijas. La propuesta se
+ * guarda y se ofrece con [Aceptar]/[Modificar].
+ */
+async function replanDayReply(
+  db: Db,
+  userId: string,
+  chatId: number,
+  timezone: string
+): Promise<TelegramReply> {
+  const tasks = await listTasks(db, userId);
+  const events = await todaysEvents(db, userId, timezone);
+
+  const now = new Date();
+  const todayKey = civilDateKeyIn(now, timezone);
+
+  // Tareas de hoy con hora; las IN_PROGRESS cuentan aunque empezaran ayer.
+  const todaysTasks = tasks.filter(
+    (task) =>
+      (task.scheduledStart !== null &&
+        civilDateKeyIn(new Date(task.scheduledStart), timezone) === todayKey) ||
+      task.status === "IN_PROGRESS"
+  );
+
+  const proposal = buildReplanProposal(todaysTasks, events, now);
+
+  if (proposal.moves.length === 0) {
+    return "He revisado el resto de tu día y encaja bien: no hace falta mover nada.";
+  }
+
+  const proposalId = await saveProposal(db, {
+    userId,
+    chatId: String(chatId),
+    payload: {
+      moves: proposal.moves,
+      delayMinutes: proposal.delayMinutes,
+    },
+  });
+
+  return {
+    text: formatReplanProposal(proposal, timezone),
+    keyboard: [
+      [
+        { text: "✅ Aceptar", callback_data: `replan_accept:${proposalId}` },
+        { text: "✏️ Modificar", callback_data: `replan_edit:${proposalId}` },
+      ],
+    ],
+  };
+}
+
+function formatReplanProposal(
+  proposal: ReturnType<typeof buildReplanProposal>,
+  timezone: string
+): string {
+  const lines: string[] = [];
+
+  if (proposal.delayMinutes > 0) {
+    lines.push(`🔄 Vas ${describeDuration(proposal.delayMinutes)} retrasado.`, "");
+  }
+
+  lines.push("He preparado una nueva planificación:", "");
+
+  for (const move of proposal.moves) {
+    lines.push(
+      `${formatTimeIn(move.newStart, timezone)} → ${formatTimeIn(move.newEnd, timezone)} ${move.title}`
+    );
+  }
+  lines.push("");
+
+  if (proposal.eventsKept.length > 0) {
+    lines.push(
+      `Mantengo tus citas fijas: ${proposal.eventsKept.map((event) => event.title).join(", ")}.`,
+      ""
+    );
+  }
+
+  return lines.join("\n").trim();
 }
 
 async function completeTaskReply(

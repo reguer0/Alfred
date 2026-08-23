@@ -28,6 +28,7 @@ export const intentSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("query_today") }),
   z.object({ action: z.literal("query_pending") }),
   z.object({ action: z.literal("query_current") }),
+  z.object({ action: z.literal("replan_day") }),
   z.object({ action: z.literal("complete_task"), titleHint }),
   z.object({
     action: z.literal("move_task"),
