@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TASK_PRIORITIES, TASK_RECURRENCES, TASK_STATUSES } from "@/lib/types";
+import { TASK_KINDS, TASK_PRIORITIES, TASK_RECURRENCES, TASK_STATUSES } from "@/lib/types";
 
 const localNaive = z
   .string()
@@ -25,6 +25,7 @@ export const intentSchema = z.discriminatedUnion("action", [
     action: z.literal("create_task"),
     title,
     description: z.string().trim().min(1).max(2000).nullish(),
+    kind: z.enum(TASK_KINDS).nullish(),
     scheduledStart: localNaive.nullish(),
     estimatedMinutes: minutes.nullish(),
     deadline: localNaive.nullish(),
@@ -80,6 +81,12 @@ export const intentSchema = z.discriminatedUnion("action", [
     action: z.literal("postpone_task"),
     titleHint: titleHint.nullish(),
     newStart: localNaive,
+  }),
+  // Ampliar la tarea en marcha X minutos ("5 min más de descanso").
+  z.object({
+    action: z.literal("extend_task"),
+    titleHint: titleHint.nullish(),
+    minutes,
   }),
   z.object({ action: z.literal("reorganize_afternoon") }),
 

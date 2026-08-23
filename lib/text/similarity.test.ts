@@ -10,6 +10,7 @@ function task(title: string, status: Task["status"] = "PENDING"): Task {
     title,
     description: null,
     status,
+    kind: "task",
     estimatedMinutes: 30,
     scheduledStart: null,
     scheduledEnd: null,

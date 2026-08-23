@@ -7,12 +7,15 @@ import {
 import {
   createTask,
   deleteTask,
+  getTask,
   listTasks,
   moveTask,
   runTaskAction,
   updateTask,
 } from "@/lib/tasks/service";
+import { completeTask } from "@/lib/tasks/service";
 import { getSettings, saveLastTask, savePendingProposal } from "@/lib/settings/service";
+import { resetScheduleNotifications } from "@/lib/notifications/service";
 import { buildRescheduleProposal, findSlotToday } from "@/lib/scheduling/propose";
 import { findMostSimilarTask } from "@/lib/text/similarity";
 import { shiftScheduledTasksFrom } from "@/lib/tasks/service";
@@ -29,6 +32,7 @@ const HELP_TEXT = `Puedes decirme cosas como:
 
 Crear
 • "Añádeme hacer pecho mañana a las 18 durante una hora"
+• "Descanso de 15 min" (los descansos no cuentan como tiempo trabajado)
 • "Ponme reunión con Carlos mañana a las 12 y avísame 10 minutos antes"
 
 Consultar
@@ -163,6 +167,23 @@ async function handlePendingContext(
   proposal: PendingProposal,
   raw: string
 ): Promise<string | null> {
+  // "¿Ya terminaste X?" abierta por el dispatcher: se responde aquí sin IA.
+  if (proposal.reason === "overrun") {
+    return settleOverrunAnswer(db, userId, timezone, proposal, raw);
+  }
+
+  if (proposal.reason === "extend_conflict") {
+    const reply = await settleExtendConflictAnswer(db, userId, timezone, proposal, raw);
+    if (reply !== null) return reply;
+
+    const answer = classifyShortAnswer(raw);
+    if (answer === "no") {
+      await savePendingProposal(db, userId, null).catch(() => undefined);
+      return `Vale, "${proposal.taskTitle}" acaba como estaba.`;
+    }
+    return null;
+  }
+
   if (proposal.reason === "ask_duration") {
     const minutes = parseDurationText(raw);
     if (minutes !== null) {
@@ -213,8 +234,7 @@ async function findFirstOverlap(
   startIso: string,
   durationMinutes: number,
   excludeTaskId?: string
-): Promise<Task | null> {
-  const startMs = Date.parse(startIso);
+): Promise<Task | null> {  const startMs = Date.parse(startIso);
   const endMs = startMs + durationMinutes * 60_000;
 
   const tasks = await listTasks(db, userId);
@@ -232,6 +252,191 @@ async function findFirstOverlap(
     hits.sort((a, b) => a.scheduledStart!.localeCompare(b.scheduledStart!))[0] ??
     null
   );
+}
+
+// ─── Ampliar tiempo / verificación de finalización ─────────────────────────
+
+const OVERRUN_COMPLETE_RE =
+  /\b(completa|completada|completado|completala|terminad[ao]s?|termine|termine|hecho|acabad[ao]s?|acabe|acabe|lista|listo|ya\s+esta)\b/;
+
+/**
+ * Respuesta directa a "¿Ya terminaste X?": completar o dar más tiempo,
+ * sin pasar por el parser de IA.
+ */
+async function settleOverrunAnswer(
+  db: Db,
+  userId: string,
+  timezone: string,
+  proposal: PendingProposal,
+  raw: string
+): Promise<string | null> {
+  const clean = normalizeText(raw);
+  const minutes = parseDurationText(raw);
+  const answer = classifyShortAnswer(raw);
+
+  // Completar.
+  if (
+    (OVERRUN_COMPLETE_RE.test(clean) && !/\b(mas|min|minutos?)\b/.test(clean)) ||
+    answer === "yes"
+  ) {
+    await savePendingProposal(db, userId, null).catch(() => undefined);
+    try {
+      const task = await completeTask(db, userId, proposal.taskId);
+      return `"${task.title}" completada. Bien ahí.`;
+    } catch {
+      return `Ya no puedo completar "${proposal.taskTitle}" (quizá cambió). Dime qué hacemos.`;
+    }
+  }
+
+  // Más tiempo ("5 min", "5 min más", "pospón 15 minutos").
+  if (minutes !== null) {
+    let task: Task | null = null;
+    try {
+      task = await getTask(db, userId, proposal.taskId);
+    } catch {
+      task = null;
+    }
+    await savePendingProposal(db, userId, null).catch(() => undefined);
+
+    if (!task) {
+      return `Ya no encuentro "${proposal.taskTitle}".`;
+    }
+    if (task.status === "COMPLETED" || task.status === "CANCELLED") {
+      return `"${task.title}" ya está cerrada.`;
+    }
+    return extendTaskReply(db, userId, timezone, task, minutes);
+  }
+
+  if (answer === "no") {
+    return `¿Cuánto más tiempo necesitas para "${proposal.taskTitle}"? Di por ejemplo "10 min más".`;
+  }
+
+  // No parece respuesta al contexto: sigue el flujo normal.
+  return null;
+}
+
+/** Aplica la ampliación y reprograma sus avisos (nuevo fin ⇒ nuevos avisos). */
+async function applyExtension(
+  db: Db,
+  userId: string,
+  taskId: string,
+  title: string,
+  newEndIso: string,
+  timezone: string
+): Promise<string> {
+  await updateTask(db, userId, taskId, { scheduledEnd: new Date(newEndIso) });
+  await resetScheduleNotifications(db, taskId);
+  await rememberTask(db, userId, taskId);
+
+  return `"${title}" ampliada — ahora acaba ${describeInstant(newEndIso, timezone)}. Te aviso al llegar al nuevo final.`;
+}
+
+/**
+ * Da más minutos a una tarea en marcha. Si el nuevo fin invade la siguiente
+ * tarea, pregunta antes: retrasar a las siguientes o acabar puntual.
+ */
+async function extendTaskReply(
+  db: Db,
+  userId: string,
+  timezone: string,
+  task: Task,
+  minutes: number
+): Promise<string> {
+  const baseMs = Math.max(
+    Date.now(),
+    Date.parse(task.scheduledEnd ?? task.scheduledStart ?? new Date().toISOString())
+  );
+  const newEndMs = baseMs + minutes * 60_000;
+
+  const next =
+    (await listTasks(db, userId))
+      .filter(
+        (candidate) =>
+          candidate.id !== task.id &&
+          isActiveTask(candidate) &&
+          candidate.scheduledStart &&
+          Date.parse(candidate.scheduledStart) >= baseMs &&
+          Date.parse(candidate.scheduledStart) < newEndMs
+      )
+      .sort((a, b) => a.scheduledStart!.localeCompare(b.scheduledStart!))[0] ?? null;
+
+  const newEndIso = new Date(newEndMs).toISOString();
+
+  if (next) {
+    const deltaMinutes = Math.max(
+      5,
+      Math.ceil((newEndMs - Date.parse(next.scheduledStart!)) / 300_000) * 5
+    );
+    await savePendingProposal(db, userId, {
+      taskId: task.id,
+      taskTitle: task.title,
+      startIso: newEndIso,
+      reason: "extend_conflict",
+      estimatedMinutes: minutes,
+      startNow: false,
+      conflictTaskId: next.id,
+      deltaMinutes,
+    });
+
+    return `Con ${describeDuration(minutes)} más, "${task.title}" acabaría ${formatTimeIn(newEndIso, timezone)} y chocaría con "${next.title}" (${formatTimeIn(next.scheduledStart!, timezone)}).\n• "retrasa" → empujo "${next.title}" y siguientes\n• "puntual" → acabo justo a su hora`;
+  }
+
+  return applyExtension(db, userId, task.id, task.title, newEndIso, timezone);
+}
+
+async function settleExtendConflictAnswer(
+  db: Db,
+  userId: string,
+  timezone: string,
+  proposal: PendingProposal,
+  raw: string
+): Promise<string | null> {
+  const clean = normalizeText(raw);
+
+  if (/retras|desplaz|empuj|mueve/.test(clean)) {
+    let shifted = 0;
+    if (proposal.conflictTaskId && proposal.deltaMinutes) {
+      const conflict = (await listTasks(db, userId)).find(
+        (task) => task.id === proposal.conflictTaskId
+      );
+      const fromMs = conflict?.scheduledStart ? Date.parse(conflict.scheduledStart) : NaN;
+      if (!Number.isNaN(fromMs)) {
+        shifted = await shiftScheduledTasksFrom(
+          db,
+          userId,
+          fromMs,
+          proposal.deltaMinutes
+        );
+      }
+    }
+
+    const reply = await applyExtension(
+      db,
+      userId,
+      proposal.taskId,
+      proposal.taskTitle,
+      proposal.startIso,
+      timezone
+    );
+    return shifted > 0 ? `${reply} He retrasado ${shifted} tareas posteriores.` : reply;
+  }
+
+  if (/puntual|recorta|reduce|acort|justo/.test(clean)) {
+    const conflict = (await listTasks(db, userId)).find(
+      (task) => task.id === proposal.conflictTaskId
+    );
+    const capIso = conflict?.scheduledStart ?? proposal.startIso;
+    return applyExtension(
+      db,
+      userId,
+      proposal.taskId,
+      proposal.taskTitle,
+      capIso,
+      timezone
+    );
+  }
+
+  return null;
 }
 
 /**
@@ -332,6 +537,7 @@ async function createTaskFromDraft(
     status: draft.startNow ? "IN_PROGRESS" : "PENDING",
     priority: "MEDIUM",
     description: null,
+    kind: draft.kind ?? "task",
     estimatedMinutes: draft.estimatedMinutes,
     scheduledStart: scheduledStart ? new Date(scheduledStart) : null,
     scheduledEnd: scheduledEnd ? new Date(scheduledEnd) : null,
@@ -384,6 +590,7 @@ async function settleConflictAnswer(
       status: draft.startNow ? "IN_PROGRESS" : "PENDING",
       priority: "MEDIUM",
       description: null,
+      kind: draft.kind ?? "task",
       estimatedMinutes: draft.estimatedMinutes,
       scheduledStart: draft.startIso ? new Date(draft.startIso) : null,
       scheduledEnd: draft.startIso
@@ -496,6 +703,22 @@ async function settlePendingProposal(
   }
 }
 
+async function extendTaskIntentReply(
+  db: Db,
+  userId: string,
+  intent: Extract<Intent, { action: "extend_task" }>,
+  timezone: string
+): Promise<string> {
+  const target = await resolveTargetTask(db, userId, intent.titleHint);
+  if (!target) {
+    return intent.titleHint && intent.titleHint.trim().length >= MIN_HINT_LENGTH
+      ? `No encuentro ninguna tarea que coincida con "${intent.titleHint.trim()}". ${await activeTitlesLine(db, userId)}`
+      : ASK_WHICH_ITEM;
+  }
+  await rememberTask(db, userId, target.id);
+  return extendTaskReply(db, userId, timezone, target, intent.minutes);
+}
+
 async function reorganizeAfternoonReply(
   db: Db,
   userId: string,
@@ -573,6 +796,8 @@ async function executeIntent(
       return updateItemReply(db, userId, intent, timezone);
     case "postpone_task":
       return postponeTaskReply(db, userId, intent.titleHint, intent.newStart, timezone);
+    case "extend_task":
+      return extendTaskIntentReply(db, userId, intent, timezone);
     case "reorganize_afternoon":
       return reorganizeAfternoonReply(db, userId, timezone);
     case "query_tasks":
@@ -643,6 +868,7 @@ async function createTaskReply(
       reason: "ask_duration",
       estimatedMinutes: null,
       startNow,
+      kind: intent.kind ?? "task",
     });
     return `¿Cuánto durará "${intent.title}"? (p. ej. "30 min" o "1 hora")`;
   }
@@ -659,6 +885,7 @@ async function createTaskReply(
     reason: "manual",
     estimatedMinutes: intent.estimatedMinutes,
     startNow,
+    kind: intent.kind ?? "task",
   });
 }
 
@@ -877,15 +1104,22 @@ interface BoardRow {
   minutes: number | null;
 }
 
-function boardIcon(status: Task["status"]): string {
-  if (status === "COMPLETED") return "✓";
-  if (status === "IN_PROGRESS") return "●";
+function boardIcon(task: Task): string {
+  if (task.kind === "break") return "☕";
+  if (task.status === "COMPLETED") return "✓";
+  if (task.status === "IN_PROGRESS") return "●";
+  if (task.status === "AWAITING_VERIFICATION") return "?";
   return "○";
 }
 
-function boardStatus(status: Task["status"], minutes: number | null): string {
-  const label = STATUS_LABELS[status].toUpperCase();
-  return minutes ? `${label} · ${describeDuration(minutes)}` : label;
+function boardStatus(task: Task): string {
+  const base =
+    task.kind === "break"
+      ? "DESCANSO"
+      : STATUS_LABELS[task.status].toUpperCase();
+  return task.estimatedMinutes
+    ? `${base} · ${describeDuration(task.estimatedMinutes)}`
+    : base;
 }
 
 function boardTitle(title: string): string {
@@ -919,9 +1153,9 @@ async function renderDayBoard(
     if (startMs < fromMs || startMs >= toMs) continue;
     rows.push({
       startAt: task.scheduledStart,
-      icon: boardIcon(task.status),
+      icon: boardIcon(task),
       title: task.title,
-      statusLabel: boardStatus(task.status, task.estimatedMinutes),
+      statusLabel: boardStatus(task),
       minutes: task.estimatedMinutes,
     });
   }
@@ -977,7 +1211,7 @@ async function renderDayBoard(
     lines.push("");
     lines.push("SIN PLANIFICAR");
     for (const task of unscheduled) {
-      lines.push(`${boardIcon(task.status)} ${boardTitle(task.title)}  ${boardStatus(task.status, task.estimatedMinutes)}`.trimEnd());
+      lines.push(`${boardIcon(task)} ${boardTitle(task.title)}  ${boardStatus(task)}`.trimEnd());
     }
   }
 
@@ -1256,6 +1490,7 @@ const PRIORITY_LABELS: Record<TaskPriority, string> = {
 const STATUS_LABELS: Record<TaskStatus, string> = {
   PENDING: "pendiente",
   IN_PROGRESS: "en progreso",
+  AWAITING_VERIFICATION: "por verificar",
   COMPLETED: "completada",
   CANCELLED: "cancelada",
 };

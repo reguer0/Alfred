@@ -20,6 +20,7 @@ const RECURRENCE_LABELS: Record<TaskRecurrence, string> = {
 const STATUS_LABELS: Record<TaskStatus, string> = {
   PENDING: "Pendiente",
   IN_PROGRESS: "En curso",
+  AWAITING_VERIFICATION: "Por verificar",
   COMPLETED: "Completada",
   CANCELLED: "Cancelada",
 };
@@ -27,6 +28,7 @@ const STATUS_LABELS: Record<TaskStatus, string> = {
 const STATUS_BADGE_VARIANTS: Record<TaskStatus, "default" | "secondary" | "outline" | "destructive"> = {
   PENDING: "outline",
   IN_PROGRESS: "default",
+  AWAITING_VERIFICATION: "default",
   COMPLETED: "secondary",
   CANCELLED: "destructive",
 };

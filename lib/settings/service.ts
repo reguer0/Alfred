@@ -22,7 +22,9 @@ function toPendingProposal(value: Database["public"]["Tables"]["user_settings"][
         candidate.reason === "overdue_slot" ||
         candidate.reason === "confirm_create" ||
         candidate.reason === "ask_duration" ||
-        candidate.reason === "ask_conflict"
+        candidate.reason === "ask_conflict" ||
+        candidate.reason === "overrun" ||
+        candidate.reason === "extend_conflict"
           ? candidate.reason
           : "manual",
       estimatedMinutes:
@@ -38,6 +40,12 @@ function toPendingProposal(value: Database["public"]["Tables"]["user_settings"][
         typeof candidate.deltaMinutes === "number"
           ? candidate.deltaMinutes
           : null,
+      kind:
+        candidate.kind === "break"
+          ? "break"
+          : candidate.kind === "task"
+            ? "task"
+            : null,
     };
   }
   return null;

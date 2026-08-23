@@ -8,6 +8,7 @@ export function rowToTask(row: TaskRow): Task {
     title: row.title,
     description: row.description,
     status: row.status,
+    kind: row.kind,
     estimatedMinutes: row.estimated_minutes,
     scheduledStart: row.scheduled_start,
     scheduledEnd: row.scheduled_end,

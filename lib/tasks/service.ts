@@ -83,6 +83,7 @@ export async function createTask(
       title: input.title,
       description: input.description ?? null,
       status: input.status,
+      kind: input.kind ?? "task",
       estimated_minutes: input.estimatedMinutes ?? null,
       scheduled_start: toDate(input.scheduledStart),
       scheduled_end: toDate(input.scheduledEnd),
@@ -299,7 +300,8 @@ export async function cancelTask(
 
 /**
  * Invariante: solo puede haber UNA tarea en progreso. Al empezar (o crear
- * ya en marcha) una, las demás vuelven a PENDING.
+ * ya en marcha) una, las demás vuelven a PENDING y las que esperaban
+ * verificación de finalización se dan por completadas.
  */
 async function ensureSingleInProgress(
   db: Db,
@@ -319,6 +321,23 @@ async function ensureSingleInProgress(
   const { error } = await query;
   if (error) {
     throw new Error(error.message);
+  }
+
+  // Verificaciones sin responder: al arrancar algo nuevo se asume que el
+  // usuario pasó de ellas; quedan completadas con su hora prevista.
+  let verifyQuery = db
+    .from("tasks")
+    .update({ status: "COMPLETED", completed_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("status", "AWAITING_VERIFICATION");
+
+  if (keepTaskId) {
+    verifyQuery = verifyQuery.neq("id", keepTaskId);
+  }
+
+  const { error: verifyError } = await verifyQuery;
+  if (verifyError) {
+    throw new Error(verifyError.message);
   }
 }
 

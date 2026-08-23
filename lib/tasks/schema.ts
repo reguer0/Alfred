@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TASK_PRIORITIES, TASK_RECURRENCES, TASK_STATUSES } from "@/lib/types";
+import { TASK_KINDS, TASK_PRIORITIES, TASK_RECURRENCES, TASK_STATUSES } from "@/lib/types";
 
 const isoDateTime = z.coerce.date();
 
@@ -14,6 +14,7 @@ const taskBaseSchema = z.object({
   title: z.string().trim().min(1, "El título es obligatorio").max(200),
   description: z.string().trim().max(2000).nullish(),
   status: z.enum(["PENDING", "IN_PROGRESS"]).default("PENDING"),
+  kind: z.enum(TASK_KINDS).default("task"),
   estimatedMinutes: z.coerce.number().int().positive("Debe ser mayor que 0").max(24 * 60).nullish(),
   scheduledStart: isoDateTime.nullish(),
   scheduledEnd: isoDateTime.nullish(),

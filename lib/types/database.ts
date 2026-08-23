@@ -4,6 +4,7 @@ import type {
   NotificationChannel,
   NotificationStatus,
   NotificationType,
+  TaskKind,
   TaskPriority,
   TaskStatus,
 } from "@/lib/types";
@@ -54,6 +55,7 @@ export interface Database {
           title: string;
           description: string | null;
           status: TaskStatus;
+          kind: TaskKind;
           estimated_minutes: number | null;
           scheduled_start: string | null;
           scheduled_end: string | null;
@@ -70,6 +72,7 @@ export interface Database {
           title: string;
           description?: string | null;
           status?: TaskStatus;
+          kind?: TaskKind;
           estimated_minutes?: number | null;
           scheduled_start?: string | null;
           scheduled_end?: string | null;

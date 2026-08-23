@@ -180,16 +180,36 @@ export async function buildEveningReview(
   const completedToday = allTasks.filter(
     (task) =>
       task.status === "COMPLETED" &&
+      task.kind !== "break" &&
       task.completedAt !== null &&
       new Date(task.completedAt) >= fromIso &&
       new Date(task.completedAt) < toIso
   );
 
+  const breaksToday = allTasks.filter(
+    (task) =>
+      task.kind === "break" &&
+      ((task.completedAt !== null &&
+        new Date(task.completedAt) >= fromIso &&
+        new Date(task.completedAt) < toIso) ||
+        task.status === "IN_PROGRESS" ||
+        task.status === "AWAITING_VERIFICATION")
+  );
+
   const pending = allTasks.filter(
-    (task) => task.status === "PENDING" || task.status === "IN_PROGRESS"
+    (task) =>
+      task.kind !== "break" &&
+      (task.status === "PENDING" ||
+        task.status === "IN_PROGRESS" ||
+        task.status === "AWAITING_VERIFICATION")
   );
 
   const minutesWorked = completedToday.reduce(
+    (total, task) => total + (task.estimatedMinutes ?? 0),
+    0
+  );
+
+  const minutesBreak = breaksToday.reduce(
     (total, task) => total + (task.estimatedMinutes ?? 0),
     0
   );
@@ -216,6 +236,11 @@ export async function buildEveningReview(
   if (minutesWorked > 0) {
     lines.push("");
     lines.push(`⏱️ Tiempo trabajado: ${describeDuration(minutesWorked)}`);
+  }
+
+  if (breaksToday.length > 0 || minutesBreak > 0) {
+    const count = breaksToday.length > 0 ? ` (${breaksToday.length})` : "";
+    lines.push(`☕ Descanso${count}: ${describeDuration(minutesBreak)}`);
   }
 
   lines.push("");

@@ -1,7 +1,16 @@
-export const TASK_STATUSES = ["PENDING", "IN_PROGRESS", "COMPLETED", "CANCELLED"] as const;
+export const TASK_STATUSES = [
+  "PENDING",
+  "IN_PROGRESS",
+  "AWAITING_VERIFICATION",
+  "COMPLETED",
+  "CANCELLED",
+] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export const ACTIVE_TASK_STATUSES = ["PENDING", "IN_PROGRESS"] as const;
+
+export const TASK_KINDS = ["task", "break"] as const;
+export type TaskKind = (typeof TASK_KINDS)[number];
 
 export const EVENT_STATUSES = ["CONFIRMED", "CANCELLED"] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
@@ -21,6 +30,7 @@ export const NOTIFICATION_TYPES = [
   "EVENING_REVIEW",
   "OVERRUN",
   "IDLE_NUDGE",
+  "VERIFY_NUDGE",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -51,11 +61,19 @@ export interface PendingProposal {
   taskId: string;
   taskTitle: string;
   startIso: string;
-  reason: "overdue_slot" | "manual" | "confirm_create" | "ask_duration" | "ask_conflict";
+  reason:
+    | "overdue_slot"
+    | "manual"
+    | "confirm_create"
+    | "ask_duration"
+    | "ask_conflict"
+    | "overrun"
+    | "extend_conflict";
   estimatedMinutes?: number | null;
   startNow?: boolean;
   conflictTaskId?: string | null;
   deltaMinutes?: number | null;
+  kind?: TaskKind | null;
 }
 
 export interface UserSettings {
@@ -76,6 +94,7 @@ export interface Task {
   title: string;
   description: string | null;
   status: TaskStatus;
+  kind: TaskKind;
   estimatedMinutes: number | null;
   scheduledStart: string | null;
   scheduledEnd: string | null;

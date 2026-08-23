@@ -9,6 +9,7 @@ function makeTask(overrides: Partial<Task>): Task {
     title: "Tarea",
     description: null,
     status: "PENDING",
+    kind: "task",
     estimatedMinutes: null,
     scheduledStart: null,
     scheduledEnd: null,

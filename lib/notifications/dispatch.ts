@@ -3,7 +3,8 @@ import { listTasks } from "@/lib/tasks/service";
 import { sendMessage } from "@/lib/telegram/api";
 import { describeDurationLong } from "@/lib/utils/duration";
 import { buildRescheduleProposal, formatClock } from "@/lib/scheduling/propose";
-import { savePendingProposal } from "@/lib/settings/service";
+import { getSettings, savePendingProposal } from "@/lib/settings/service";
+import type { PendingProposal } from "@/lib/types";
 import type { Db } from "@/lib/supabase/types";
 import type { Database } from "@/lib/types/database";
 
@@ -15,6 +16,10 @@ const LATE_START_MIN = 30;
 const IDLE_NUDGE_EVERY_MIN = 45;
 const TIME_REMAINING_MIN = 15;
 const DEADLINE_WINDOW_MIN = 30;
+// Ventana para responder a "¿ya terminaste?" antes de pasar a verificación,
+// y cadencia del reclamo mientras la tarea siga sin verificar.
+const VERIFICATION_GRACE_MIN = 10;
+const VERIFY_EVERY_MIN = 15;
 const UNIQUE_VIOLATION = "23505";
 
 interface LinkedUser {
@@ -104,6 +109,25 @@ async function recordNotification(
   return data.id;
 }
 
+/**
+ * Guarda un contexto de respuesta directa solo si no va a pisar una
+ * pregunta más importante o un borrador en curso del usuario.
+ */
+async function maybeSaveContext(
+  db: Db,
+  userId: string,
+  value: PendingProposal | null
+): Promise<void> {
+  try {
+    const settings = await getSettings(db, userId);
+    if (!settings.pendingProposal || settings.pendingProposal.reason === "manual") {
+      await savePendingProposal(db, userId, value);
+    }
+  } catch {
+    /* sin contexto abierto no pasa nada */
+  }
+}
+
 async function collectTaskMessages(
   db: Db,
   user: LinkedUser,
@@ -114,6 +138,22 @@ async function collectTaskMessages(
   const messages: PendingMessage[] = [];
 
   for (const task of tasks) {
+    // Tarea en verificación: reclamo periódico hasta que el usuario decida.
+    if (task.status === "AWAITING_VERIFICATION") {
+      if (!isWithinActiveHours(now, user)) continue;
+      const verifySince = new Date(now.getTime() - VERIFY_EVERY_MIN * 60_000);
+      if (
+        !(await alreadyNotified(db, user.userId, "VERIFY_NUDGE", verifySince, task.id))
+      ) {
+        messages.push({
+          type: "VERIFY_NUDGE",
+          taskId: task.id,
+          text: `Sigo sin saber qué pasó con "${task.title}". Di "completa la tarea", cuánto más necesitaste ("15 min más") o "cancélala".`,
+        });
+      }
+      continue;
+    }
+
     if (!["PENDING", "IN_PROGRESS"].includes(task.status)) continue;
 
     // Aviso previo al inicio: solo tiene sentido para tareas sin empezar.
@@ -153,17 +193,45 @@ async function collectTaskMessages(
         });
       }
 
-      // Bot activo: si sigue en progreso pasado su fin, preguntar.
+      // Bot activo: pregunta al pasar su fin y, si nadie responde dentro de
+      // la ventana de gracia, la pasa a verificación de finalización.
       const overrunMin = -remaining;
       if (
+        overrunMin >= VERIFICATION_GRACE_MIN &&
+        overrunMin < 12 * 60
+      ) {
+        const { error: verifyError } = await db
+          .from("tasks")
+          .update({ status: "AWAITING_VERIFICATION" })
+          .eq("id", task.id)
+          .eq("status", "IN_PROGRESS");
+        if (verifyError) {
+          throw new Error(verifyError.message);
+        }
+
+        messages.push({
+          type: "VERIFY_NUDGE",
+          taskId: task.id,
+          text: `Pasó el final de "${task.title}" hace ${describeDurationLong(Math.floor(overrunMin))} y no me has dicho nada. La pongo en verificación: di "completa la tarea", cuánto más fue ("15 min más") o "cancélala".`,
+        });
+      } else if (
         overrunMin >= 0 &&
-        overrunMin < 12 * 60 &&
         !(await alreadyNotified(db, user.userId, "OVERRUN", dedupeSince, task.id))
       ) {
         messages.push({
           type: "OVERRUN",
           taskId: task.id,
-          text: `¿Ya terminaste "${task.title}"? Di "completa la tarea" o "pospón 15 minutos" si necesitas más tiempo.`,
+          text: `¿Ya terminaste "${task.title}"? Di "completa la tarea" o cuánto más necesitas ("15 min más").`,
+        });
+
+        // Contexto de respuesta directa para el siguiente mensaje del
+        // usuario (sin gastar IA). No se pisa una pregunta más importante.
+        await maybeSaveContext(db, user.userId, {
+          taskId: task.id,
+          taskTitle: task.title,
+          startIso: task.scheduledEnd!,
+          reason: "overrun",
+          estimatedMinutes: null,
         });
       }
     }
@@ -185,7 +253,10 @@ async function collectTaskMessages(
       }
     }
 
-    if (task.scheduledEnd && task.status !== "IN_PROGRESS") {
+    if (
+      task.scheduledEnd &&
+      task.status === "PENDING"
+    ) {
       const end = new Date(task.scheduledEnd);
       const overdueMin = (now.getTime() - end.getTime()) / 60_000;
 
@@ -201,7 +272,7 @@ async function collectTaskMessages(
           eveningReviewTime: user.eveningReviewTime,
           task,
           now,
-          saveProposal: (value) => savePendingProposal(db, user.userId, value),
+          saveProposal: (value) => maybeSaveContext(db, user.userId, value),
         });
         messages.push({
           type: "OVERDUE",
@@ -215,10 +286,14 @@ async function collectTaskMessages(
     }
   }
 
-  // Bot activo: sin nada en marcha y con pendientes, empujar cada 45 min
-  // dentro del horario activo del usuario (briefing → revisión nocturna).
+  // Bot activo: sin nada en marcha NI en verificación, y con pendientes,
+  // empujar cada 45 min dentro del horario activo del usuario
+  // (briefing → revisión nocturna).
   const workingOn = tasks.find((task) => task.status === "IN_PROGRESS");
-  if (!workingOn && isWithinActiveHours(now, user)) {
+  const awaitingVerification = tasks.some(
+    (task) => task.status === "AWAITING_VERIFICATION"
+  );
+  if (!workingOn && !awaitingVerification && isWithinActiveHours(now, user)) {
     const pending = tasks.filter((task) => task.status === "PENDING");
     const idleSince = new Date(now.getTime() - IDLE_NUDGE_EVERY_MIN * 60_000);
 

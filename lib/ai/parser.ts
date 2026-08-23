@@ -11,6 +11,7 @@ Acciones disponibles:
 - {"action":"delete_task","titleHint":"palabras del título"} — "borra la tarea del gimnasio", "quita la tarea de la compra"
 - {"action":"update_task","titleHint":"...", ...campos cambiados} — MODIFICAR una tarea existente. Campos opcionales (envía SOLO los que cambien): "newTitle":"...","status":"PENDING"|"IN_PROGRESS"|"COMPLETED"|"CANCELLED","priority":"LOW"|"MEDIUM"|"HIGH","estimatedMinutes":90,"scheduledStart":"AAAA-MM-DDTHH:MM","scheduledEnd":"AAAA-MM-DDTHH:MM","deadline":"AAAA-MM-DD". Ejemplos: "mueve el gimnasio a las 19:00" → scheduledStart; "ponla como prioridad alta" → priority; "márcala como completada" → status COMPLETED; "ponla en progreso" → status IN_PROGRESS; "dejo la tarea X" / "dejo X para luego" → status PENDING; "cambia la duración a 90 minutos" → estimatedMinutes; "cancela la tarea" → status CANCELLED
 - {"action":"postpone_task","titleHint":"...","newStart":"AAAA-MM-DDTHH:MM"} — aplazar a otro momento sin especificar campo: "no puedo hoy, pásalo a mañana"
+- {"action":"extend_task","titleHint":"..."|null,"minutes":15} — dar MÁS tiempo a una tarea ya empezada sin cambiar su hora: "5 min más de descanso", "dame 10 minutos más con la tarea", "pospón el informe 15 minutos". titleHint null = la última tarea de la que se habló
 - {"action":"reorganize_afternoon"} — replanificar el día en bloque cuando algo se ha descompuesto: "reorganiza mi tarde", "reordena mi día", "replanifícame lo pendiente"
 - {"action":"query_tasks","day":"AAAA-MM-DD"|null} — "¿qué tengo pendiente hoy?", "¿qué hay planeado para el viernes?" (day=null significa hoy)
 - {"action":"query_priorities"} — saber a qué dedicarse ahora: "¿qué estoy haciendo ahora?", "¿con qué voy?", "en qué estoy", "¿qué debería hacer ahora?", "¿por dónde empiezo?"
@@ -19,6 +20,7 @@ Acciones disponibles:
 - {"action":"unknown"} — cualquier petición que no encaje en las anteriores
 
 Reglas:
+- DESCANSOS: "descanso", "pausa", "break" son tareas de tipo kind:"break" ("descanso de 15 min" → create_task kind break). Para el resto de tareas NO incluyas kind.
 - CUALQUIER cambio sobre una tarea existente (hora, fecha, prioridad, duración, estado, título) es update_task, enviando únicamente los campos que cambian. No incluyas campos sin cambiar ni los pongas a null salvo para vaciarlos explícitamente.
 - NUNCA uses create_task si el usuario habla de una tarea que ya existe (moverla, dejarla, completarla…): eso es update_task.
 - PRONOMBRES Y CONTEXTO: si el usuario se refiere a una tarea con pronombres sin dar el título ("ponla como prioridad alta", "márcala como completada", "ponla en progreso", "cancela la tarea"), NO devuelvas unknown ni query: emite la acción que toque (update_task, delete_task o postpone_task) con titleHint null. El sistema recuerda la última tarea de la que se habló.

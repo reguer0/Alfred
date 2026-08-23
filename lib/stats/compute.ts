@@ -53,6 +53,8 @@ function estimateDeviation(task: Task): number | null {
 }
 
 export function computeStats(tasks: Task[], now: Date, timezone: string): StatsSummary {
+  // Los descansos no son trabajo: quedan fuera de las estadísticas.
+  const workTasks = tasks.filter((task) => task.kind !== "break");
   const weekStart = startOfWeek(now);
   const formatter = new Intl.DateTimeFormat("es-ES", {
     weekday: "short",
@@ -74,7 +76,7 @@ export function computeStats(tasks: Task[], now: Date, timezone: string): StatsS
   let realMeasurements = 0;
   let onTargetCount = 0;
 
-  for (const task of tasks) {
+  for (const task of workTasks) {
     if (task.completedAt && task.status === "COMPLETED") {
       const key = civilDateKeyIn(new Date(task.completedAt), timezone);
       const entry = week.find((day) => day.dayKey === key);
@@ -100,11 +102,11 @@ export function computeStats(tasks: Task[], now: Date, timezone: string): StatsS
 
   return {
     week,
-    pending: tasks.filter((task) => task.status === "PENDING").length,
-    inProgress: tasks.filter((task) => task.status === "IN_PROGRESS").length,
-    completedTotal: tasks.filter((task) => task.status === "COMPLETED").length,
-    cancelledTotal: tasks.filter((task) => task.status === "CANCELLED").length,
-    overdueNow: tasks.filter((task) => isOverdue(task, now)).length,
+    pending: workTasks.filter((task) => task.status === "PENDING").length,
+    inProgress: workTasks.filter((task) => task.status === "IN_PROGRESS").length,
+    completedTotal: workTasks.filter((task) => task.status === "COMPLETED").length,
+    cancelledTotal: workTasks.filter((task) => task.status === "CANCELLED").length,
+    overdueNow: workTasks.filter((task) => isOverdue(task, now)).length,
     estimatedMinutes,
     realMinutes: realMeasurements > 0 ? realMinutesSum : null,
     accuracy:
