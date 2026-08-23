@@ -46,6 +46,17 @@ function toPendingProposal(value: Database["public"]["Tables"]["user_settings"][
           : candidate.kind === "task"
             ? "task"
             : null,
+      recurrence:
+        candidate.recurrence === "DAILY" ||
+        candidate.recurrence === "WEEKLY" ||
+        candidate.recurrence === "MONTHLY"
+          ? candidate.recurrence
+          : null,
+      recurrenceDays: Array.isArray(candidate.recurrenceDays)
+        ? candidate.recurrenceDays.filter(
+            (day): day is number => typeof day === "number" && day >= 1 && day <= 31
+          )
+        : null,
     };
   }
   return null;

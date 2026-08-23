@@ -15,6 +15,7 @@ export function rowToTask(row: TaskRow): Task {
     deadline: row.deadline,
     priority: row.priority,
     recurrence: (row.recurrence as Task["recurrence"]) ?? null,
+    sourceTemplateId: row.source_template_id,
     createdAt: row.created_at,
     completedAt: row.completed_at,
     cancelledAt: row.cancelled_at,

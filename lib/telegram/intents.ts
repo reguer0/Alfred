@@ -27,6 +27,11 @@ export const intentSchema = z.discriminatedUnion("action", [
     description: z.string().trim().min(1).max(2000).nullish(),
     kind: z.enum(TASK_KINDS).nullish(),
     scheduledStart: localNaive.nullish(),
+    recurrenceDays: z
+      .array(z.coerce.number().int().min(1).max(31))
+      .min(1)
+      .max(7)
+      .nullish(),
     estimatedMinutes: minutes.nullish(),
     deadline: localNaive.nullish(),
     priority: priority.nullish(),

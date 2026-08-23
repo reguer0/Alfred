@@ -62,6 +62,7 @@ export interface Database {
           deadline: string | null;
           priority: TaskPriority;
           recurrence: string | null;
+          source_template_id: string | null;
           created_at: string;
           completed_at: string | null;
           cancelled_at: string | null;
@@ -79,11 +80,44 @@ export interface Database {
           deadline?: string | null;
           priority?: TaskPriority;
           recurrence?: string | null;
+          source_template_id?: string | null;
           created_at?: string;
           completed_at?: string | null;
           cancelled_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["tasks"]["Insert"]>;
+        Relationships: [];
+      };
+      task_templates: {
+        Row: {
+          id: string;
+          user_id: string;
+          title: string;
+          kind: TaskKind;
+          estimated_minutes: number;
+          priority: TaskPriority;
+          recurrence: "DAILY" | "WEEKLY" | "MONTHLY";
+          recurrence_days: number[] | null;
+          start_time: string;
+          active: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          title: string;
+          kind?: TaskKind;
+          estimated_minutes: number;
+          priority?: TaskPriority;
+          recurrence: "DAILY" | "WEEKLY" | "MONTHLY";
+          recurrence_days?: number[] | null;
+          start_time: string;
+          active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["task_templates"]["Insert"]>;
         Relationships: [];
       };
       events: {

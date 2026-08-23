@@ -16,6 +16,7 @@ import {
 import { completeTask } from "@/lib/tasks/service";
 import { getSettings, saveLastTask, savePendingProposal } from "@/lib/settings/service";
 import { resetScheduleNotifications } from "@/lib/notifications/service";
+import { createTemplate, describeRoutineFrequency, materializeTemplates } from "@/lib/routines/service";
 import { buildRescheduleProposal, findSlotToday } from "@/lib/scheduling/propose";
 import { findMostSimilarTask } from "@/lib/text/similarity";
 import { shiftScheduledTasksFrom } from "@/lib/tasks/service";
@@ -33,6 +34,8 @@ const HELP_TEXT = `Puedes decirme cosas como:
 Crear
 • "Añádeme hacer pecho mañana a las 18 durante una hora"
 • "Descanso de 15 min" (los descansos no cuentan como tiempo trabajado)
+• "Dormir de 00:00 a 08:30 todos los días" (rutina fija)
+• "Reunión de trabajo de 9:45 a 10:00 de lunes a viernes" (rutina fija)
 • "Ponme reunión con Carlos mañana a las 12 y avísame 10 minutos antes"
 
 Consultar
@@ -450,6 +453,11 @@ async function finalizeCreateFromDraft(
   timezone: string,
   draft: PendingProposal & { estimatedMinutes: number }
 ): Promise<string> {
+  // Rutina fija: se crea una plantilla y sus ocurrencias de la semana.
+  if (draft.recurrence) {
+    return createRoutineFromDraft(db, userId, timezone, draft);
+  }
+
   const settings = await getSettings(db, userId);
 
   let startIso = draft.startNow
@@ -551,6 +559,52 @@ async function createTaskFromDraft(
     ? ` para ${describeInstant(task.scheduledStart, timezone)}`
     : "";
   return `Tarea "${task.title}" creada${where} — ${describeDuration(draft.estimatedMinutes)}.`;
+}
+
+/**
+ * Rutina fija: plantilla periódica + ocurrencias de los próximos 7 días.
+ * "dormir de 00:00 a 08:30 todos los días", "reunión 9:45-10:00 lun-vie".
+ */
+async function createRoutineFromDraft(
+  db: Db,
+  userId: string,
+  timezone: string,
+  draft: PendingProposal & { estimatedMinutes: number }
+): Promise<string> {
+  const startTime =
+    draft.startIso && civilTimeIn(new Date(draft.startIso), timezone)
+      ? civilTimeIn(new Date(draft.startIso), timezone)
+      : "09:00";
+
+  let recurrenceDays = draft.recurrenceDays ?? null;
+  if (draft.recurrence === "DAILY") {
+    recurrenceDays = null;
+  } else if (!recurrenceDays || recurrenceDays.length === 0) {
+    // Sin días concretos: el día de la hora indicada (o lunes si no hay).
+    const weekdayLabel = draft.startIso
+      ? new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: timezone }).format(
+          new Date(draft.startIso)
+        )
+      : "Mon";
+    recurrenceDays = [
+      ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(weekdayLabel.slice(0, 3)) + 1,
+    ];
+  }
+
+  const template = await createTemplate(db, userId, {
+    title: draft.taskTitle,
+    kind: draft.kind ?? "task",
+    estimatedMinutes: draft.estimatedMinutes,
+    priority: "MEDIUM",
+    recurrence: draft.recurrence!,
+    recurrenceDays,
+    startTime,
+  });
+
+  const created = await materializeTemplates(db, userId, timezone);
+  const frequency = await describeRoutineFrequency(template);
+
+  return `Rutina "${template.title}" creada: ${frequency} a las ${template.startTime} (${describeDuration(template.estimatedMinutes)}). He generado ${created} ${created === 1 ? "ocurrencia" : "ocurrencias"} para los próximos días.`;
 }
 
 async function settleConflictAnswer(
@@ -869,11 +923,13 @@ async function createTaskReply(
       estimatedMinutes: null,
       startNow,
       kind: intent.kind ?? "task",
+      recurrence: intent.recurrence ?? null,
+      recurrenceDays: intent.recurrenceDays ?? null,
     });
     return `¿Cuánto durará "${intent.title}"? (p. ej. "30 min" o "1 hora")`;
   }
 
-  // Con duración conocida: hueco óptimo si falta hora + control de solapes.
+  // Con duración conocida: rutina fija o tarea puntual con hueco/solapes.
   return finalizeCreateFromDraft(db, userId, timezone, {
     taskId: "",
     taskTitle: intent.title,
@@ -886,6 +942,8 @@ async function createTaskReply(
     estimatedMinutes: intent.estimatedMinutes,
     startNow,
     kind: intent.kind ?? "task",
+    recurrence: intent.recurrence ?? null,
+    recurrenceDays: intent.recurrenceDays ?? null,
   });
 }
 

@@ -4,6 +4,7 @@ import { sendMessage } from "@/lib/telegram/api";
 import { describeDurationLong } from "@/lib/utils/duration";
 import { buildRescheduleProposal, formatClock } from "@/lib/scheduling/propose";
 import { getSettings, savePendingProposal } from "@/lib/settings/service";
+import { materializeTemplates } from "@/lib/routines/service";
 import type { PendingProposal } from "@/lib/types";
 import type { Db } from "@/lib/supabase/types";
 import type { Database } from "@/lib/types/database";
@@ -453,6 +454,13 @@ export async function dispatchDueNotifications(db: Db): Promise<number> {
   let total = 0;
 
   for (const user of users) {
+    // Rutinas fijas: asegura las ocurrencias de los próximos 7 días.
+    try {
+      await materializeTemplates(db, user.userId, user.timezone);
+    } catch (cause) {
+      console.error("materialize error:", cause);
+    }
+
     const [taskMessages, eventMessages] = await Promise.all([
       collectTaskMessages(db, user, now, dedupeSince),
       collectEventMessages(db, user, now, dedupeSince),

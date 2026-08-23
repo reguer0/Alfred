@@ -189,8 +189,10 @@ export async function completeTask(
   await logActivity(db, { userId, action: "TASK_COMPLETED", taskId: current.id });
 
   const completed = rowToTask(data);
-  const { recurrence, scheduledStart } = completed;
-  if (recurrence && scheduledStart) {
+  const { recurrence, scheduledStart, sourceTemplateId } = completed;
+  // Las ocurrencias generadas por una plantilla las repone el
+  // materializador: no se clonan también al completar (duplicaría días).
+  if (recurrence && scheduledStart && !sourceTemplateId) {
     await createNextRecurrence(db, userId, { ...completed, recurrence, scheduledStart });
   }
 

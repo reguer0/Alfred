@@ -74,6 +74,8 @@ export interface PendingProposal {
   conflictTaskId?: string | null;
   deltaMinutes?: number | null;
   kind?: TaskKind | null;
+  recurrence?: TaskRecurrence | null;
+  recurrenceDays?: number[] | null;
 }
 
 export interface UserSettings {
@@ -101,9 +103,23 @@ export interface Task {
   deadline: string | null;
   priority: TaskPriority;
   recurrence: TaskRecurrence | null;
+  sourceTemplateId: string | null;
   createdAt: string;
   completedAt: string | null;
   cancelledAt: string | null;
+}
+
+export interface TaskTemplate {
+  id: string;
+  userId: string;
+  title: string;
+  kind: TaskKind;
+  estimatedMinutes: number;
+  priority: TaskPriority;
+  recurrence: TaskRecurrence;
+  recurrenceDays: number[] | null;
+  startTime: string;
+  active: boolean;
 }
 
 export interface Event {
