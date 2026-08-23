@@ -18,7 +18,9 @@ function toPendingProposal(value: Database["public"]["Tables"]["user_settings"][
       taskTitle: candidate.taskTitle,
       startIso: candidate.startIso,
       reason:
-        candidate.reason === "manual" || candidate.reason === "overdue_slot"
+        candidate.reason === "manual" ||
+        candidate.reason === "overdue_slot" ||
+        candidate.reason === "confirm_create"
           ? candidate.reason
           : "manual",
     };

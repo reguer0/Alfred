@@ -160,7 +160,26 @@ async function settlePendingProposal(
   await savePendingProposal(db, userId, null);
 
   if (answer === "no") {
-    return `Vale, "${proposal.taskTitle}" se queda como está. Dime qué hacemos: otra hora ("ponla a las 17"), mañana o cancelarla.`;
+    return proposal.reason === "confirm_create"
+      ? "Vale, no la creo."
+      : `Vale, "${proposal.taskTitle}" se queda como está. Dime qué hacemos: otra hora ("ponla a las 17"), mañana o cancelarla.`;
+  }
+
+  // Confirmación de creación ("¿la creo y la pongo en marcha?").
+  if (proposal.reason === "confirm_create") {
+    const created = await createTask(db, userId, {
+      title: proposal.taskTitle,
+      status: "IN_PROGRESS",
+      priority: "MEDIUM",
+      description: null,
+      estimatedMinutes: null,
+      scheduledStart: new Date(),
+      scheduledEnd: null,
+      deadline: null,
+      recurrence: null,
+    });
+    await rememberTask(db, userId, created.id);
+    return `Tarea "${created.title}" creada y en marcha.`;
   }
 
   try {
@@ -293,6 +312,19 @@ async function createTaskReply(
 
       return `Ya tienes una tarea muy parecida: "${similar.task.title}". Si de verdad quieres crear otra distinta, dilo como "nueva tarea: ${intent.title}".`;
     }
+  }
+
+  // Arranque implícito de una tarea desconocida ("me pongo con X"):
+  // se confirma antes de registrarla; no se crea por sorpresa.
+  if (startNow && intent.forceCreate !== true) {
+    const nowIso = new Date().toISOString();
+    await savePendingProposal(db, userId, {
+      taskId: "",
+      taskTitle: intent.title,
+      startIso: nowIso,
+      reason: "confirm_create",
+    });
+    return `No tengo ninguna tarea "${intent.title}". ¿La creo y la pongo en marcha ahora? Di "sí" o "no".`;
   }
 
   const scheduledStart = intent.scheduledStart

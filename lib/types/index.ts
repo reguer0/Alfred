@@ -51,7 +51,7 @@ export interface PendingProposal {
   taskId: string;
   taskTitle: string;
   startIso: string;
-  reason: "overdue_slot" | "manual";
+  reason: "overdue_slot" | "manual" | "confirm_create";
 }
 
 export interface UserSettings {
