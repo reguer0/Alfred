@@ -26,6 +26,7 @@ export const intentSchema = z.discriminatedUnion("action", [
     reminderMinutes: z.coerce.number().int().min(0).max(10080).nullish(),
   }),
   z.object({ action: z.literal("query_today") }),
+  z.object({ action: z.literal("query_pending") }),
   z.object({ action: z.literal("query_current") }),
   z.object({ action: z.literal("complete_task"), titleHint }),
   z.object({

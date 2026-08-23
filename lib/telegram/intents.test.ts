@@ -43,6 +43,11 @@ describe("intentSchema", () => {
     ).toThrow();
   });
 
+  it("acepta query_pending sin campos extra", () => {
+    const intent = intentSchema.parse({ action: "query_pending" });
+    expect(intent.action).toBe("query_pending");
+  });
+
   it("rechaza acciones desconocidas", () => {
     expect(() => intentSchema.parse({ action: "delete_everything" })).toThrow();
   });

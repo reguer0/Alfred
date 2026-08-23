@@ -8,6 +8,7 @@ Acciones disponibles:
 - {"action":"create_task","title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":60|null}
 - {"action":"create_event","title":"...","startAt":"AAAA-MM-DDTHH:MM","endAt":"AAAA-MM-DDTHH:MM"|null,"location":"..."|null,"reminderMinutes":10|null}
 - {"action":"query_today"} — "¿qué tengo hoy?", "qué hay planeado para hoy"
+- {"action":"query_pending"} — "muéstrame mis tareas pendientes", "qué tareas tengo sin hacer" (lista completa de tareas activas, no solo hoy)
 - {"action":"query_current"} — "¿qué debería estar haciendo ahora?"
 - {"action":"complete_task","titleHint":"palabras del título"} — "he terminado el informe"
 - {"action":"move_task","titleHint":"...","newStart":"AAAA-MM-DDTHH:MM","newEnd":null} — "mueve el gimnasio a las 19"

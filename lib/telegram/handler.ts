@@ -19,6 +19,7 @@ const HELP_TEXT = `Puedes decirme cosas como:
 • "Añade estudiar mañana a las 18 durante una hora"
 • "Ponme reunión con Carlos mañana a las 12 y avísame 10 minutos antes"
 • "¿Qué tengo hoy?"
+• "Muéstrame mis tareas pendientes"
 • "¿Qué debería estar haciendo?"
 • "He terminado el informe"
 • "Mueve el gimnasio a las 19"
@@ -103,6 +104,8 @@ async function executeIntent(
       return createEventReply(db, userId, intent, timezone);
     case "query_today":
       return queryTodayReply(db, userId, timezone);
+    case "query_pending":
+      return queryPendingReply(db, userId, timezone);
     case "query_current":
       return queryCurrentReply(db, userId, timezone);
     case "complete_task":
@@ -213,6 +216,70 @@ async function queryTodayReply(
   lines.push(`Trabajo estimado pendiente: ${describeDuration(hoy.estimatedMinutesLeft)}`);
 
   return lines.join("\n");
+}
+
+async function queryPendingReply(
+  db: Db,
+  userId: string,
+  timezone: string
+): Promise<string> {
+  const tasks = await listTasks(db, userId);
+  const active = tasks.filter((task) =>
+    ["PENDING", "IN_PROGRESS"].includes(task.status)
+  );
+
+  if (active.length === 0) {
+    return "No tienes tareas pendientes. Todo al día.";
+  }
+
+  const now = new Date();
+  const referenceOf = (task: Task): string | null =>
+    task.scheduledStart ?? task.deadline;
+  const isPast = (task: Task) => {
+    const reference = referenceOf(task);
+    return reference !== null && new Date(reference) < now;
+  };
+
+  const overdue = active.filter(isPast).sort(byScheduledStart);
+  const upcoming = active
+    .filter((task) => !isPast(task) && referenceOf(task) !== null)
+    .sort(byScheduledStart);
+  const undated = active.filter((task) => referenceOf(task) === null);
+
+  const lines = [
+    `Tienes ${active.length} tarea${active.length === 1 ? "" : "s"} pendiente${active.length === 1 ? "" : "s"}:`,
+    "",
+  ];
+
+  if (overdue.length > 0) {
+    lines.push("ATRASADAS");
+    for (const task of overdue) {
+      lines.push(
+        `${task.title}${describeMinutes(task.estimatedMinutes)} — vencía ${describeCompact(referenceOf(task), timezone)}`
+      );
+    }
+    lines.push("");
+  }
+
+  if (upcoming.length > 0) {
+    lines.push("PRÓXIMAS");
+    for (const task of upcoming) {
+      lines.push(
+        `${task.title}${describeMinutes(task.estimatedMinutes)} — ${describeCompact(task.scheduledStart, timezone)}`
+      );
+    }
+    lines.push("");
+  }
+
+  if (undated.length > 0) {
+    lines.push("SIN FECHA");
+    for (const task of undated) {
+      lines.push(`${task.title}${describeMinutes(task.estimatedMinutes)}`);
+    }
+    lines.push("");
+  }
+
+  return lines.join("\n").trim();
 }
 
 async function queryCurrentReply(
@@ -381,6 +448,21 @@ function describeInstant(iso: string | null, timezone: string): string {
 
 function formatTimeIn(iso: string, timezone: string): string {
   return new Intl.DateTimeFormat("es-ES", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: timezone,
+  }).format(new Date(iso));
+}
+
+function describeCompact(
+  iso: string | null,
+  timezone: string
+): string {
+  if (!iso) return "sin fecha";
+  return new Intl.DateTimeFormat("es-ES", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
     hour: "2-digit",
     minute: "2-digit",
     timeZone: timezone,
