@@ -73,7 +73,7 @@ Basado en `guia.txt` (§33–35). La estructura base ya está hecha; esto es lo 
 
 - [x] Evening Review diario (resumen completadas/pendientes/tiempo trabajado) (§21)
 - [x] Detección de retrasos: alertas cuando una tarea supera su fin estimado (§19, §23)
-- [ ] Replanificación: "Reorganiza mi tarde" → propuesta + [Aceptar]/[Modificar], respetando reuniones fijas (§23, §24)
+- [x] Replanificación: "Reorganiza mi tarde" → propuesta + [Aceptar]/[Modificar], respetando reuniones fijas (§23, §24) — *pendiente aplicar migración 00009 al remoto*
 - [ ] Drag & drop avanzado en calendario con re-agendado de recordatorios
 - [x] Estadísticas: completadas/canceladas/atrasadas, tiempo estimado vs real, productividad semanal (§30)
 - [x] Tareas recurrentes
