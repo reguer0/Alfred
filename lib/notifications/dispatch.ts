@@ -11,6 +11,8 @@ type NotificationType = Database["public"]["Tables"]["notifications"]["Row"]["ty
 type NotificationInsert = Database["public"]["Tables"]["notifications"]["Insert"];
 
 const TASK_BEFORE_START_MIN = 5;
+const LATE_START_MIN = 30;
+const IDLE_NUDGE_EVERY_MIN = 45;
 const TIME_REMAINING_MIN = 15;
 const DEADLINE_WINDOW_MIN = 30;
 const UNIQUE_VIOLATION = "23505";
@@ -116,7 +118,7 @@ async function collectTaskMessages(
 
       if (
         untilStart <= TASK_BEFORE_START_MIN &&
-        untilStart > -TASK_BEFORE_START_MIN &&
+        untilStart > -LATE_START_MIN &&
         !(await alreadyNotified(db, user.userId, "BEFORE_START", dedupeSince, task.id))
       ) {
         messages.push({
@@ -143,6 +145,20 @@ async function collectTaskMessages(
           type: "TIME_REMAINING",
           taskId: task.id,
           text: `Te quedan ${describeDurationLong(remaining)} para terminar ${task.title}.`,
+        });
+      }
+
+      // Bot activo: si sigue en progreso pasado su fin, preguntar.
+      const overrunMin = -remaining;
+      if (
+        overrunMin >= 0 &&
+        overrunMin < 12 * 60 &&
+        !(await alreadyNotified(db, user.userId, "OVERRUN", dedupeSince, task.id))
+      ) {
+        messages.push({
+          type: "OVERRUN",
+          taskId: task.id,
+          text: `¿Ya terminaste "${task.title}"? Di "completa la tarea" o "pospón 15 minutos" si necesitas más tiempo.`,
         });
       }
     }
@@ -194,7 +210,56 @@ async function collectTaskMessages(
     }
   }
 
+  // Bot activo: sin nada en marcha y con pendientes, empujar cada 45 min
+  // dentro del horario activo del usuario (briefing → revisión nocturna).
+  const workingOn = tasks.find((task) => task.status === "IN_PROGRESS");
+  if (!workingOn && isWithinActiveHours(now, user)) {
+    const pending = tasks.filter((task) => task.status === "PENDING");
+    const idleSince = new Date(now.getTime() - IDLE_NUDGE_EVERY_MIN * 60_000);
+
+    if (
+      pending.length > 0 &&
+      !(await alreadyNotified(db, user.userId, "IDLE_NUDGE", idleSince))
+    ) {
+      const top = [...pending].sort(
+        (a, b) =>
+          compareOptional(a.deadline, b.deadline) ||
+          compareOptional(a.scheduledStart, b.scheduledStart)
+      )[0];
+
+      messages.push({
+        type: "IDLE_NUDGE",
+        text: `Llevas un rato sin ninguna tarea en marcha. Siguiente pendiente: "${top.title}". Di "pon "${top.title}" en progreso" cuando te pongas.`,
+      });
+    }
+  }
+
   return messages;
+}
+
+function compareOptional(a: string | null, b: string | null): number {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return a.localeCompare(b);
+}
+
+function civilMinutesIn(timezone: string, now: Date): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: timezone,
+  }).formatToParts(now);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return get("hour") * 60 + get("minute");
+}
+
+function isWithinActiveHours(now: Date, user: LinkedUser): boolean {
+  const current = civilMinutesIn(user.timezone, now);
+  const [startH, startM] = user.dailyBriefingTime.slice(0, 5).split(":").map(Number);
+  const [endH, endM] = user.eveningReviewTime.slice(0, 5).split(":").map(Number);
+  return current >= startH * 60 + startM && current <= endH * 60 + endM;
 }
 
 async function collectEventMessages(

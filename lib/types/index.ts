@@ -19,6 +19,8 @@ export const NOTIFICATION_TYPES = [
   "DEADLINE",
   "DAILY_BRIEFING",
   "EVENING_REVIEW",
+  "OVERRUN",
+  "IDLE_NUDGE",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 

@@ -1,7 +1,7 @@
 import type { Db } from "@/lib/supabase/types";
 import { BadRequestError, NotFoundError } from "@/lib/http/errors";
 import { logActivity } from "@/lib/activity/service";
-import { cancelPendingNotifications } from "@/lib/notifications/service";
+import { cancelPendingNotifications, resetScheduleNotifications } from "@/lib/notifications/service";
 import { rowToTask } from "@/lib/tasks/mapper";
 import {
   taskIdSchema,
@@ -379,6 +379,7 @@ async function reschedule(
   }
 
   await cancelPendingNotifications(db, { taskId: current.id });
+  await resetScheduleNotifications(db, current.id);
   await logActivity(db, {
     userId,
     action: action === "move" ? "TASK_MOVED" : "TASK_POSTPONED",

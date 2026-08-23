@@ -22,3 +22,24 @@ export async function cancelPendingNotifications(
     console.error("No se pudieron cancelar las notificaciones:", error.message);
   }
 }
+
+/**
+ * Al reprogramar una tarea, sus avisos anteriores (aunque ya se hayan
+ * ENVIADO) dejan de ser válidos: sin esto, el dedupe de dispatch los
+ * bloquearía y la tarea reprogramada no volvería a avisar.
+ */
+export async function resetScheduleNotifications(
+  db: Db,
+  taskId: string
+): Promise<void> {
+  const { error } = await db
+    .from("notifications")
+    .update({ status: "CANCELLED" })
+    .eq("task_id", taskId)
+    .in("type", ["BEFORE_START", "TIME_REMAINING", "OVERDUE"])
+    .in("status", ["SCHEDULED", "SENT"]);
+
+  if (error) {
+    console.error("No se pudieron resetear las notificaciones:", error.message);
+  }
+}
