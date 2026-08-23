@@ -377,8 +377,10 @@ async function replanDayReply(
   chatId: number,
   timezone: string
 ): Promise<TelegramReply> {
-  const tasks = await listTasks(db, userId);
-  const events = await todaysEvents(db, userId, timezone);
+  const [tasks, events] = await Promise.all([
+    listTasks(db, userId),
+    todaysEvents(db, userId, timezone),
+  ]);
 
   const now = new Date();
   const todayKey = civilDateKeyIn(now, timezone);

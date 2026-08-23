@@ -94,17 +94,13 @@ export async function applyProposalMoves(
   userId: string,
   moves: ReplanMove[]
 ): Promise<Task[]> {
-  const updated: Task[] = [];
-
-  for (const move of moves) {
-    updated.push(
-      await moveTask(db, userId, move.taskId, {
+  return Promise.all(
+    moves.map((move) =>
+      moveTask(db, userId, move.taskId, {
         action: "move",
         newStart: new Date(move.newStart),
         newEnd: new Date(move.newEnd),
       })
-    );
-  }
-
-  return updated;
+    )
+  );
 }
