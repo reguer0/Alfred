@@ -578,7 +578,29 @@ async function todaySummary(db: Db, userId: string, timezone: string): Promise<s
   if (todayItems.length > 0) {
     for (const item of todayItems) {
       const prefix = item.type === "event" ? `${formatTimeIn(item.startAt, timezone)} ` : "";
-      lines.push(`${prefix}${item.title}`);
+      const suffix =
+        item.type === "task" && item.status === "IN_PROGRESS" ? " (en progreso)" : "";
+      lines.push(`${prefix}${item.title}${suffix}`);
+    }
+    lines.push("");
+  }
+
+  // Tareas activas sin hora: no salen en el timeline pero siguen pendientes.
+  const scheduledIds = new Set(
+    hoy.timeline.filter((item) => item.type === "task").map((item) => item.id)
+  );
+  const unscheduled = tasks.filter(
+    (task) =>
+      isActiveTask(task) &&
+      !scheduledIds.has(task.id) &&
+      !hoy.overdue.some((overdue) => overdue.id === task.id)
+  );
+
+  if (unscheduled.length > 0) {
+    lines.push("SIN PLANIFICAR");
+    for (const task of unscheduled) {
+      const mark = task.status === "IN_PROGRESS" ? " (en progreso)" : "";
+      lines.push(`• ${task.title}${mark}${describeMinutes(task.estimatedMinutes)}`);
     }
     lines.push("");
   }
