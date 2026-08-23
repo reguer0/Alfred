@@ -157,6 +157,24 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["activity_log"]["Insert"]>;
         Relationships: [];
       };
+      replan_proposals: {
+        Row: {
+          id: string;
+          user_id: string;
+          chat_id: string;
+          payload: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          chat_id: string;
+          payload: Json;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["replan_proposals"]["Insert"]>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -170,3 +188,4 @@ export type EventRow = Database["public"]["Tables"]["events"]["Row"];
 export type UserSettingsRow = Database["public"]["Tables"]["user_settings"]["Row"];
 export type NotificationRow = Database["public"]["Tables"]["notifications"]["Row"];
 export type ActivityLogRow = Database["public"]["Tables"]["activity_log"]["Row"];
+export type ReplanProposalRow = Database["public"]["Tables"]["replan_proposals"]["Row"];
