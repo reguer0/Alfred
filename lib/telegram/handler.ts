@@ -522,6 +522,122 @@ async function postponeTaskReply(
 
 // ─── Consultas ──────────────────────────────────────────────────────────────
 
+// ─── Tablero del día ────────────────────────────────────────────────────────
+
+const BOARD_SEPARATOR = "────────────────────────────────";
+const BOARD_TITLE_WIDTH = 26;
+
+interface BoardRow {
+  startAt: string;
+  icon: string;
+  title: string;
+  statusLabel: string;
+}
+
+function boardIcon(status: Task["status"]): string {
+  if (status === "COMPLETED") return "✓";
+  if (status === "IN_PROGRESS") return "●";
+  return "○";
+}
+
+function boardStatus(status: Task["status"]): string {
+  return STATUS_LABELS[status].toUpperCase();
+}
+
+function boardTitle(title: string): string {
+  return title.length > BOARD_TITLE_WIDTH
+    ? `${title.slice(0, BOARD_TITLE_WIDTH - 1)}…`
+    : title.padEnd(BOARD_TITLE_WIDTH);
+}
+
+async function renderDayBoard(
+  db: Db,
+  userId: string,
+  timezone: string,
+  dayKey: string,
+  isToday: boolean
+): Promise<string> {
+  const reference = new Date(`${dayKey}T12:00:00Z`);
+  const range = dayRangeInTz(reference, timezone);
+  const fromMs = Date.parse(range.from);
+  const toMs = Date.parse(range.to);
+
+  const [tasks, events] = await Promise.all([
+    listTasks(db, userId),
+    listEvents(db, userId, { from: new Date(fromMs), to: new Date(toMs) }),
+  ]);
+
+  const rows: BoardRow[] = [];
+
+  for (const task of tasks) {
+    if (!task.scheduledStart || task.status === "CANCELLED") continue;
+    const startMs = Date.parse(task.scheduledStart);
+    if (startMs < fromMs || startMs >= toMs) continue;
+    rows.push({
+      startAt: task.scheduledStart,
+      icon: boardIcon(task.status),
+      title: task.title,
+      statusLabel: boardStatus(task.status),
+    });
+  }
+
+  for (const event of events) {
+    if (event.status !== "CONFIRMED") continue;
+    rows.push({
+      startAt: event.startAt,
+      icon: "─",
+      title: event.title,
+      statusLabel: "",
+    });
+  }
+
+  rows.sort((a, b) => a.startAt.localeCompare(b.startAt));
+
+  // Las tareas sin hora solo se muestran en la vista de hoy.
+  const unscheduled = isToday
+    ? tasks.filter((task) => isActiveTask(task) && !task.scheduledStart)
+    : [];
+
+  if (rows.length === 0 && unscheduled.length === 0) {
+    return isToday
+      ? "Hoy no tienes nada planificado."
+      : `El ${describeDay(dayKey, timezone)} no tienes nada planificado.`;
+  }
+
+  const weekday = new Intl.DateTimeFormat("es-ES", {
+    weekday: "long",
+    timeZone: timezone,
+  }).format(reference);
+  const dayNumber = new Intl.DateTimeFormat("es-ES", {
+    day: "numeric",
+    timeZone: timezone,
+  }).format(reference);
+
+  const lines: string[] = [];
+  lines.push(
+    isToday
+      ? `HOY · ${weekday.toUpperCase()} ${dayNumber}`
+      : `${weekday.toUpperCase()} ${dayNumber}`
+  );
+
+  for (const row of rows) {
+    lines.push(
+      `${formatTimeIn(row.startAt, timezone)}  ${row.icon} ${boardTitle(row.title)}  ${row.statusLabel}`.trimEnd()
+    );
+  }
+
+  if (unscheduled.length > 0) {
+    lines.push(BOARD_SEPARATOR);
+    lines.push("");
+    lines.push("SIN PLANIFICAR");
+    for (const task of unscheduled) {
+      lines.push(`${boardIcon(task.status)} ${boardTitle(task.title)}  ${boardStatus(task.status)}`.trimEnd());
+    }
+  }
+
+  return lines.join("\n");
+}
+
 async function queryTasksReply(
   db: Db,
   userId: string,
@@ -529,90 +645,12 @@ async function queryTasksReply(
   day: string | null
 ): Promise<string> {
   const now = new Date();
+  const todayKey = civilDateKeyIn(now, timezone);
+  const isToday = !day || day === todayKey;
 
-  if (!day || day === civilDateKeyIn(now, timezone)) {
-    return todaySummary(db, userId, timezone);
-  }
-
-  const reference = new Date(`${day}T12:00:00Z`);
-  const { from, to } = dayRangeInTz(reference, timezone);
-  const scheduled = await listTasks(db, userId, {
-    from: new Date(from),
-    to: new Date(to),
-  });
-
-  if (scheduled.length === 0) {
-    return `El ${describeDay(day, timezone)} no tienes nada planificado.`;
-  }
-
-  const lines = [describeDay(day, timezone).toUpperCase()];
-  for (const task of [...scheduled].sort(byScheduledStart)) {
-    const prefix = task.scheduledStart ? `${formatTimeIn(task.scheduledStart, timezone)} ` : "";
-    lines.push(`${prefix}${task.title}${describeMinutes(task.estimatedMinutes)}`);
-  }
-  return lines.join("\n");
+  return renderDayBoard(db, userId, timezone, isToday ? todayKey : day, isToday);
 }
 
-async function todaySummary(db: Db, userId: string, timezone: string): Promise<string> {
-  const [tasks, events] = await Promise.all([
-    listTasks(db, userId),
-    todaysEvents(db, userId, timezone),
-  ]);
-
-  const hoy = computeHoyState(tasks, events, new Date());
-  const todayKey = civilDateKeyIn(new Date(), timezone);
-  const todayItems = hoy.timeline.filter(
-    (item) => item.startAt && civilDateKeyIn(new Date(item.startAt), timezone) === todayKey
-  );
-
-  const lines: string[] = [];
-
-  if (hoy.overdue.length > 0) {
-    lines.push("ATRASADAS");
-    for (const task of hoy.overdue) {
-      lines.push(`${task.title}${describeMinutes(task.estimatedMinutes)}`);
-    }
-    lines.push("");
-  }
-
-  if (todayItems.length > 0) {
-    for (const item of todayItems) {
-      const prefix = item.type === "event" ? `${formatTimeIn(item.startAt, timezone)} ` : "";
-      const suffix =
-        item.type === "task" && item.status === "IN_PROGRESS" ? " (en progreso)" : "";
-      lines.push(`${prefix}${item.title}${suffix}`);
-    }
-    lines.push("");
-  }
-
-  // Tareas activas sin hora: no salen en el timeline pero siguen pendientes.
-  const scheduledIds = new Set(
-    hoy.timeline.filter((item) => item.type === "task").map((item) => item.id)
-  );
-  const unscheduled = tasks.filter(
-    (task) =>
-      isActiveTask(task) &&
-      !scheduledIds.has(task.id) &&
-      !hoy.overdue.some((overdue) => overdue.id === task.id)
-  );
-
-  if (unscheduled.length > 0) {
-    lines.push("SIN PLANIFICAR");
-    for (const task of unscheduled) {
-      const mark = task.status === "IN_PROGRESS" ? " (en progreso)" : "";
-      lines.push(`• ${task.title}${mark}${describeMinutes(task.estimatedMinutes)}`);
-    }
-    lines.push("");
-  }
-
-  if (lines.length === 0) {
-    return "Hoy no tienes nada planificado.";
-  }
-
-  lines.push(`Trabajo estimado pendiente: ${describeDuration(hoy.estimatedMinutesLeft)}`);
-
-  return lines.join("\n");
-}
 
 async function queryPrioritiesReply(
   db: Db,
@@ -861,12 +899,6 @@ function compareOptional(a: string | null, b: string | null): number {
   return a.localeCompare(b);
 }
 
-function byScheduledStart(a: Task, b: Task): number {
-  const av = a.scheduledStart ?? "9999";
-  const bv = b.scheduledStart ?? "9999";
-  return av.localeCompare(bv);
-}
-
 // ─── Utilidades de formato ─────────────────────────────────────────────────
 
 const PRIORITY_LABELS: Record<TaskPriority, string> = {
@@ -937,6 +969,4 @@ function formatTimeIn(iso: string, timezone: string): string {
   }).format(new Date(iso));
 }
 
-function describeMinutes(minutes: number | null): string {
-  return minutes ? ` — ${describeDuration(minutes)}` : "";
-}
+
