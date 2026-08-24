@@ -16,6 +16,8 @@ function makeTask(overrides: Partial<Task>): Task {
     priority: "MEDIUM",
     recurrence: null,
     parentTaskId: null,
+    reminderMinutes: null,
+    remindAtStart: true,
     createdAt: "2026-08-21T00:00:00Z",
     completedAt: null,
     cancelledAt: null,
@@ -84,6 +86,7 @@ describe("computeHoyState", () => {
       location: null,
       status: "CONFIRMED",
       reminderMinutes: null,
+      remindAtStart: true,
       createdAt: "2026-08-21T00:00:00Z",
     };
 

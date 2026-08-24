@@ -16,6 +16,8 @@ function makeTask(overrides: Partial<Task>): Task {
     priority: "MEDIUM",
     recurrence: null,
     parentTaskId: null,
+    reminderMinutes: null,
+    remindAtStart: true,
     createdAt: "2026-08-21T00:00:00Z",
     completedAt: null,
     cancelledAt: null,
@@ -34,6 +36,7 @@ function makeEvent(overrides: Partial<Event>): Event {
     location: null,
     status: "CONFIRMED",
     reminderMinutes: 10,
+    remindAtStart: true,
     createdAt: "2026-08-21T00:00:00Z",
     ...overrides,
   };

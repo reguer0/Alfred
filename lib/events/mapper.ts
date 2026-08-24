@@ -12,6 +12,7 @@ export function rowToEvent(row: EventRow): Event {
     location: row.location,
     status: row.status,
     reminderMinutes: row.reminder_minutes,
+    remindAtStart: row.remind_at_start,
     createdAt: row.created_at,
   };
 }

@@ -35,6 +35,7 @@ const HELP_TEXT = `Puedes decirme cosas como:
 • "Añade estudiar mañana a las 18 durante una hora"
 • "Crea la tarea estudiar con subtareas mates a las 11 y lógica a las 13, dos horas cada una"
 • "Ponme reunión con Carlos mañana a las 12 y avísame 10 minutos antes"
+• "Ponme el dentista el viernes a las 9, avísame 30 minutos antes y no me avises al empezar"
 • "¿Qué tengo hoy?"
 • "Muéstrame mis tareas pendientes"
 • "Dime todas las tareas"
@@ -238,13 +239,43 @@ async function createTaskReply(
     estimatedMinutes: intent.estimatedMinutes ?? null,
     scheduledStart: scheduledStart ? new Date(scheduledStart) : null,
     scheduledEnd: scheduledEnd ? new Date(scheduledEnd) : null,
+    reminderMinutes: intent.reminderMinutes ?? null,
+    remindAtStart: intent.remindAtStart ?? true,
   });
 
   const when = task.scheduledStart ? ` para el ${describeInstant(task.scheduledStart, timezone)}` : "";
+  const plan =
+    task.scheduledStart
+      ? ` ${describeReminderPlan(intent.reminderMinutes, intent.remindAtStart)}`
+      : "";
   const learned = suggestion
     ? `\n\nℹ️ En tareas así sueles tardar unos ${suggestion.suggestedMinutes} min (suele estimarse en ${suggestion.estimatedMinutes}).`
     : "";
-  return `Tarea "${task.title}" creada${when}.${learned}`;
+  return `Tarea "${task.title}" creada${when}.${plan}${learned}`;
+}
+
+/**
+ * Describe los avisos tal y como quedan configurados: minutos antes del
+ * inicio (por defecto 10) y si suena también al llegar la hora (por
+ * defecto sí).
+ */
+function describeReminderPlan(
+  reminderMinutes: number | null | undefined,
+  remindAtStart: boolean | null | undefined
+): string {
+  const before = reminderMinutes ?? 10;
+  const parts: string[] = [];
+  if (before > 0) {
+    parts.push(`te aviso ${describeDuration(before)} antes`);
+  }
+  if (remindAtStart ?? true) {
+    parts.push("te aviso al empezar");
+  }
+  if (parts.length === 0) {
+    return "Sin avisos.";
+  }
+  const text = parts.join(", ");
+  return `(${text.charAt(0).toUpperCase()}${text.slice(1)}.)`;
 }
 
 /**
@@ -271,6 +302,8 @@ async function createTaskWithSubtasksReply(
     return {
       title: subtask.title,
       estimatedMinutes: subtask.estimatedMinutes ?? null,
+      reminderMinutes: subtask.reminderMinutes ?? null,
+      remindAtStart: subtask.remindAtStart,
       startIso,
       endIso,
     };
@@ -302,6 +335,8 @@ async function createTaskWithSubtasksReply(
       scheduledStart: block.startIso ? new Date(block.startIso) : null,
       scheduledEnd: block.endIso ? new Date(block.endIso) : null,
       parentTaskId: parent.id,
+      reminderMinutes: block.reminderMinutes,
+      remindAtStart: block.remindAtStart ?? true,
     });
   }
 
@@ -311,6 +346,22 @@ async function createTaskWithSubtasksReply(
   for (const block of blocks) {
     lines.push(`• ${describeSubtaskBlock(block, timezone)}`);
   }
+
+  // Si el usuario configuró avisos en las subtareas, lo confirmamos una
+  // sola vez (se aplica a todas por igual).
+  const withPrefs = intent.subtasks.filter(
+    (subtask) => subtask.reminderMinutes != null || subtask.remindAtStart != null
+  );
+  if (withPrefs.length > 0) {
+    lines.push(
+      "",
+      describeReminderPlan(
+        withPrefs[0].reminderMinutes,
+        withPrefs[0].remindAtStart
+      ).replace(/^\(|\)$/g, "") + "."
+    );
+  }
+
   return lines.join("\n");
 }
 
@@ -342,9 +393,10 @@ async function createEventReply(
     endAt: new Date(endAt),
     location: intent.location ?? null,
     reminderMinutes: intent.reminderMinutes ?? 10,
+    remindAtStart: intent.remindAtStart ?? true,
   });
 
-  return `Evento "${event.title}" creado para ${describeInstant(event.startAt, timezone)}.`;
+  return `Evento "${event.title}" creado para ${describeInstant(event.startAt, timezone)}. ${describeReminderPlan(intent.reminderMinutes, intent.remindAtStart)}`;
 }
 
 async function queryTodayReply(

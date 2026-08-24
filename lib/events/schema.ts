@@ -9,6 +9,7 @@ const eventBaseSchema = z.object({
   endAt: isoDateTime,
   location: z.string().trim().max(500).nullish(),
   reminderMinutes: z.coerce.number().int().min(0).max(7 * 24 * 60).nullish(),
+  remindAtStart: z.boolean().nullish(),
 });
 
 export const createEventSchema = eventBaseSchema.refine(

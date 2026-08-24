@@ -94,6 +94,8 @@ export async function createTask(
       priority: input.priority,
       recurrence: input.recurrence ?? null,
       parent_task_id: input.parentTaskId ?? null,
+      reminder_minutes: input.reminderMinutes ?? null,
+      remind_at_start: input.remindAtStart ?? true,
     })
     .select("*")
     .single();

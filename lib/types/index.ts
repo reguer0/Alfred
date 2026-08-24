@@ -14,6 +14,7 @@ export type TaskRecurrence = (typeof TASK_RECURRENCES)[number];
 
 export const NOTIFICATION_TYPES = [
   "BEFORE_START",
+  "AT_START",
   "TIME_REMAINING",
   "OVERDUE",
   "DEADLINE",
@@ -68,6 +69,8 @@ export interface Task {
   priority: TaskPriority;
   recurrence: TaskRecurrence | null;
   parentTaskId: string | null;
+  reminderMinutes: number | null;
+  remindAtStart: boolean;
   createdAt: string;
   completedAt: string | null;
   cancelledAt: string | null;
@@ -83,6 +86,7 @@ export interface Event {
   location: string | null;
   status: EventStatus;
   reminderMinutes: number | null;
+  remindAtStart: boolean;
   createdAt: string;
 }
 

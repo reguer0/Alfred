@@ -10,12 +10,16 @@ const localNaive = z
 const title = z.string().trim().min(1).max(200);
 const titleHint = z.string().trim().min(1).max(200);
 
+const reminderMinutes = z.coerce.number().int().min(0).max(7 * 24 * 60).nullish();
+
 export const intentSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create_task"),
     title,
     scheduledStart: localNaive.nullish(),
     estimatedMinutes: z.coerce.number().int().positive().max(24 * 60).nullish(),
+    reminderMinutes,
+    remindAtStart: z.boolean().nullish(),
   }),
   z.object({
     action: z.literal("create_task_with_subtasks"),
@@ -26,6 +30,8 @@ export const intentSchema = z.discriminatedUnion("action", [
           title,
           scheduledStart: localNaive.nullish(),
           estimatedMinutes: z.coerce.number().int().positive().max(24 * 60).nullish(),
+          reminderMinutes,
+          remindAtStart: z.boolean().nullish(),
         })
       )
       .min(1)
@@ -37,7 +43,8 @@ export const intentSchema = z.discriminatedUnion("action", [
     startAt: localNaive,
     endAt: localNaive.nullish(),
     location: z.string().trim().max(500).nullish(),
-    reminderMinutes: z.coerce.number().int().min(0).max(10080).nullish(),
+    reminderMinutes,
+    remindAtStart: z.boolean().nullish(),
   }),
   z.object({ action: z.literal("query_today") }),
   z.object({ action: z.literal("query_pending") }),

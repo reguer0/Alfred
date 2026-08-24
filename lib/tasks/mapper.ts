@@ -15,6 +15,8 @@ export function rowToTask(row: TaskRow): Task {
     priority: row.priority,
     recurrence: (row.recurrence as Task["recurrence"]) ?? null,
     parentTaskId: row.parent_task_id,
+    reminderMinutes: row.reminder_minutes,
+    remindAtStart: row.remind_at_start,
     createdAt: row.created_at,
     completedAt: row.completed_at,
     cancelledAt: row.cancelled_at,

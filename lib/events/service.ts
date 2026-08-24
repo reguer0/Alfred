@@ -71,6 +71,7 @@ export async function createEvent(
       end_at: toDate(input.endAt)!,
       location: input.location ?? null,
       reminder_minutes: input.reminderMinutes ?? null,
+      remind_at_start: input.remindAtStart ?? true,
     })
     .select("*")
     .single();

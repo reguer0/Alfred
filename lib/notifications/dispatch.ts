@@ -9,6 +9,7 @@ type NotificationType = Database["public"]["Tables"]["notifications"]["Row"]["ty
 type NotificationInsert = Database["public"]["Tables"]["notifications"]["Insert"];
 
 const TASK_BEFORE_START_MIN = 10;
+const AT_START_WINDOW_MIN = 15;
 const TIME_REMAINING_MIN = 15;
 const DEADLINE_WINDOW_MIN = 30;
 const UNIQUE_VIOLATION = "23505";
@@ -120,19 +121,32 @@ async function collectTaskMessages(
     if (task.scheduledStart) {
       const start = new Date(task.scheduledStart);
       const untilStart = (start.getTime() - now.getTime()) / 60_000;
+      // Minutos antes configurables por tarea (por defecto 10).
+      const beforeMin = task.reminderMinutes ?? TASK_BEFORE_START_MIN;
 
       if (
-        untilStart <= TASK_BEFORE_START_MIN &&
-        untilStart > -TASK_BEFORE_START_MIN &&
+        untilStart <= beforeMin &&
+        untilStart > 0 &&
         !(await alreadyNotified(db, user.userId, "BEFORE_START", dedupeSince, task.id))
       ) {
         messages.push({
           type: "BEFORE_START",
           taskId: task.id,
-          text:
-            untilStart > 0
-              ? `En ${describeDurationLong(untilStart)} tienes ${task.title}.`
-              : `Toca empezar: ${task.title}.`,
+          text: `En ${describeDurationLong(untilStart)} tienes ${task.title}.`,
+        });
+      }
+
+      // Aviso al llegar la hora, salvo que la tarea lo tenga desactivado.
+      if (
+        task.remindAtStart &&
+        untilStart <= 0 &&
+        untilStart > -AT_START_WINDOW_MIN &&
+        !(await alreadyNotified(db, user.userId, "AT_START", dedupeSince, task.id))
+      ) {
+        messages.push({
+          type: "AT_START",
+          taskId: task.id,
+          text: `Empieza ahora: ${task.title}.`,
         });
       }
     }
@@ -222,6 +236,20 @@ async function collectEventMessages(
         type: "BEFORE_START",
         eventId: event.id,
         text: `En ${describeDurationLong(untilStart)} tienes ${event.title}.`,
+      });
+    }
+
+    // Aviso al llegar la hora, salvo que el evento lo tenga desactivado.
+    if (
+      event.remindAtStart &&
+      untilStart <= 0 &&
+      untilStart > -AT_START_WINDOW_MIN &&
+      !(await alreadyNotified(db, user.userId, "AT_START", dedupeSince, undefined, event.id))
+    ) {
+      messages.push({
+        type: "AT_START",
+        eventId: event.id,
+        text: `Empieza ahora: ${event.title}.`,
       });
     }
   }

@@ -5,9 +5,9 @@ const SYSTEM_PROMPT = `Eres el parser de intenciones de Alfred, un asistente de 
 Convierte el mensaje del usuario en UNA intención JSON. No respondas texto, solo JSON.
 
 Acciones disponibles:
-- {"action":"create_task","title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":60|null}
-- {"action":"create_task_with_subtasks","title":"...","subtasks":[{"title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":120|null}]} — "crea la tarea estudiar con subtareas mates hoy a las 11 durante dos horas y lógica a las 13, dos horas cada una". Úsalo cuando la tarea se divide en partes ("con subtareas", "dividida en"). Cada subtarea con su hora y duración; si no se dice hora, null.
-- {"action":"create_event","title":"...","startAt":"AAAA-MM-DDTHH:MM","endAt":"AAAA-MM-DDTHH:MM"|null,"location":"..."|null,"reminderMinutes":10|null}
+- {"action":"create_task","title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":60|null,"reminderMinutes":10|null,"remindAtStart":true}
+- {"action":"create_task_with_subtasks","title":"...","subtasks":[{"title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":120|null,"reminderMinutes":10|null,"remindAtStart":true}]} — "crea la tarea estudiar con subtareas mates hoy a las 11 durante dos horas y lógica a las 13, dos horas cada una". Úsalo cuando la tarea se divide en partes ("con subtareas", "dividida en"). Cada subtarea con su hora y duración; si no se dice hora, null.
+- {"action":"create_event","title":"...","startAt":"AAAA-MM-DDTHH:MM","endAt":"AAAA-MM-DDTHH:MM"|null,"location":"..."|null,"reminderMinutes":10|null,"remindAtStart":true}
 - {"action":"query_today"} — "¿qué tengo hoy?", "qué hay planeado para hoy"
 - {"action":"query_pending"} — "muéstrame mis tareas pendientes", "qué tareas tengo sin hacer" (lista completa de tareas activas, no solo hoy)
 - {"action":"query_all_tasks"} — "dime todas las tareas", "lista todas mis tareas", "muéstrame todas las tareas creadas" (TODAS las tareas, incluidas completadas y canceladas; usa query_pending si piden solo pendientes)
@@ -25,6 +25,7 @@ Reglas:
 - titleHint: usa las palabras distintivas del título, sin fechas ni horas.
 - Reuniones/citas/quedadas → create_event. Trabajos/estudio/encargos → create_task.
 - Duraciones como "dos horas cada una" aplican a cada subtarea individualmente.
+- Avisos: "avísame 20 minutos antes" → reminderMinutes 20. "avísame cuando empiece" → remindAtStart true. "no me avises cuando llegue la hora"/"sin aviso al empezar" → remindAtStart false. Por defecto reminderMinutes null (usa 10) y remindAtStart true.
 - Si no encaja en nada, devuelve {"action":"query_today"}.`;
 
 export interface ParserContext {

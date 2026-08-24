@@ -57,6 +57,8 @@ export interface Database {
           priority: TaskPriority;
           recurrence: string | null;
           parent_task_id: string | null;
+          reminder_minutes: number | null;
+          remind_at_start: boolean;
           created_at: string;
           completed_at: string | null;
           cancelled_at: string | null;
@@ -74,6 +76,8 @@ export interface Database {
           priority?: TaskPriority;
           recurrence?: string | null;
           parent_task_id?: string | null;
+          reminder_minutes?: number | null;
+          remind_at_start?: boolean;
           created_at?: string;
           completed_at?: string | null;
           cancelled_at?: string | null;
@@ -92,6 +96,7 @@ export interface Database {
           location: string | null;
           status: EventStatus;
           reminder_minutes: number | null;
+          remind_at_start: boolean;
           created_at: string;
         };
         Insert: {
@@ -104,6 +109,7 @@ export interface Database {
           location?: string | null;
           status?: EventStatus;
           reminder_minutes?: number | null;
+          remind_at_start?: boolean;
           created_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["events"]["Insert"]>;

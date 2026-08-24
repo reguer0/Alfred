@@ -8,9 +8,27 @@ describe("intentSchema", () => {
       title: "Estudiar",
       scheduledStart: "2026-08-22T18:00",
       estimatedMinutes: 60,
+      reminderMinutes: 20,
+      remindAtStart: false,
     });
 
+    expect(intent).toMatchObject({
+      action: "create_task",
+      reminderMinutes: 20,
+      remindAtStart: false,
+    });
+  });
+
+  it("creación de tarea sin preferencias de aviso usa los valores por defecto", () => {
+    const intent = intentSchema.parse({
+      action: "create_task",
+      title: "Comprar pan",
+    });
     expect(intent.action).toBe("create_task");
+    if (intent.action === "create_task") {
+      expect(intent.reminderMinutes ?? null).toBeNull();
+      expect(intent.remindAtStart ?? true).toBe(true);
+    }
   });
 
   it("creación de tarea sin fecha es válida", () => {
