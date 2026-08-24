@@ -67,6 +67,7 @@ export interface Task {
   deadline: string | null;
   priority: TaskPriority;
   recurrence: TaskRecurrence | null;
+  parentTaskId: string | null;
   createdAt: string;
   completedAt: string | null;
   cancelledAt: string | null;

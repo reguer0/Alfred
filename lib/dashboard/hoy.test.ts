@@ -15,6 +15,7 @@ function makeTask(overrides: Partial<Task>): Task {
     deadline: null,
     priority: "MEDIUM",
     recurrence: null,
+    parentTaskId: null,
     createdAt: "2026-08-21T00:00:00Z",
     completedAt: null,
     cancelledAt: null,

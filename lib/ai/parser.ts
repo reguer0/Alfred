@@ -6,9 +6,11 @@ Convierte el mensaje del usuario en UNA intención JSON. No respondas texto, sol
 
 Acciones disponibles:
 - {"action":"create_task","title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":60|null}
+- {"action":"create_task_with_subtasks","title":"...","subtasks":[{"title":"...","scheduledStart":"AAAA-MM-DDTHH:MM"|null,"estimatedMinutes":120|null}]} — "crea la tarea estudiar con subtareas mates hoy a las 11 durante dos horas y lógica a las 13, dos horas cada una". Úsalo cuando la tarea se divide en partes ("con subtareas", "dividida en"). Cada subtarea con su hora y duración; si no se dice hora, null.
 - {"action":"create_event","title":"...","startAt":"AAAA-MM-DDTHH:MM","endAt":"AAAA-MM-DDTHH:MM"|null,"location":"..."|null,"reminderMinutes":10|null}
 - {"action":"query_today"} — "¿qué tengo hoy?", "qué hay planeado para hoy"
 - {"action":"query_pending"} — "muéstrame mis tareas pendientes", "qué tareas tengo sin hacer" (lista completa de tareas activas, no solo hoy)
+- {"action":"query_all_tasks"} — "dime todas las tareas", "lista todas mis tareas", "muéstrame todas las tareas creadas" (TODAS las tareas, incluidas completadas y canceladas; usa query_pending si piden solo pendientes)
 - {"action":"query_current"} — "¿qué debería estar haciendo ahora?"
 - {"action":"replan_day"} — "reorganiza mi tarde", "reorganiza el resto del día", "replanifica"
 - {"action":"plan_day","date":"AAAA-MM-DD"|null} — "organízame mañana", "planifícame el jueves" (date = ese día; null = mañana)
@@ -22,6 +24,7 @@ Reglas:
 - Si dicen "una hora"/"media hora" usa estimatedMinutes 60/30; "hora y media" 90.
 - titleHint: usa las palabras distintivas del título, sin fechas ni horas.
 - Reuniones/citas/quedadas → create_event. Trabajos/estudio/encargos → create_task.
+- Duraciones como "dos horas cada una" aplican a cada subtarea individualmente.
 - Si no encaja en nada, devuelve {"action":"query_today"}.`;
 
 export interface ParserContext {

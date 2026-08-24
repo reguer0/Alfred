@@ -22,10 +22,14 @@ const taskBaseSchema = z.object({
   recurrence: z.enum(TASK_RECURRENCES).nullish(),
 });
 
-export const createTaskSchema = taskBaseSchema.refine(
-  dateRangeRefinement.refine,
-  { error: dateRangeRefinement.error, path: dateRangeRefinement.path }
-);
+export const createTaskSchema = taskBaseSchema
+  .extend({
+    parentTaskId: z.uuid("Id de tarea padre no válido").nullish(),
+  })
+  .refine(
+    dateRangeRefinement.refine,
+    { error: dateRangeRefinement.error, path: dateRangeRefinement.path }
+  );
 
 export const updateTaskSchema = taskBaseSchema.partial().refine(
   dateRangeRefinement.refine,

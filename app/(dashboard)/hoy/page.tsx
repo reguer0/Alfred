@@ -10,6 +10,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { listEvents } from "@/lib/events/service";
 import { listTasks } from "@/lib/tasks/service";
+import { containerIds } from "@/lib/tasks/tree";
 import { formatDateLong } from "@/lib/utils/date";
 
 export const metadata: Metadata = {
@@ -29,7 +30,13 @@ export default async function HoyPage() {
     listEvents(db, user.id),
   ]);
 
-  const hoy = computeHoyState(tasks, events, now);
+  // Las contenedoras agrupan subtareas; el trabajo real son las hojas.
+  const containers = containerIds(tasks);
+  const hoy = computeHoyState(
+    tasks.filter((task) => !containers.has(task.id)),
+    events,
+    now
+  );
 
   return (
     <div className="space-y-6">

@@ -48,6 +48,46 @@ describe("intentSchema", () => {
     expect(intent.action).toBe("query_pending");
   });
 
+  it("acepta query_all_tasks sin campos extra", () => {
+    const intent = intentSchema.parse({ action: "query_all_tasks" });
+    expect(intent.action).toBe("query_all_tasks");
+  });
+
+  it("acepta crear tarea con subtareas completas", () => {
+    const intent = intentSchema.parse({
+      action: "create_task_with_subtasks",
+      title: "Estudiar",
+      subtasks: [
+        { title: "Mates", scheduledStart: "2026-08-24T11:00", estimatedMinutes: 120 },
+        { title: "Lógica", scheduledStart: "2026-08-24T13:00", estimatedMinutes: 120 },
+      ],
+    });
+    expect(intent.action).toBe("create_task_with_subtasks");
+    if (intent.action === "create_task_with_subtasks") {
+      expect(intent.subtasks).toHaveLength(2);
+    }
+  });
+
+  it("rechaza tarea con subtareas vacía", () => {
+    expect(() =>
+      intentSchema.parse({
+        action: "create_task_with_subtasks",
+        title: "Estudiar",
+        subtasks: [],
+      })
+    ).toThrow();
+  });
+
+  it("rechaza subtarea sin título", () => {
+    expect(() =>
+      intentSchema.parse({
+        action: "create_task_with_subtasks",
+        title: "Estudiar",
+        subtasks: [{ scheduledStart: "2026-08-24T11:00" }],
+      })
+    ).toThrow();
+  });
+
   it("acepta replan_day sin campos extra", () => {
     const intent = intentSchema.parse({ action: "replan_day" });
     expect(intent.action).toBe("replan_day");

@@ -56,6 +56,7 @@ export interface Database {
           deadline: string | null;
           priority: TaskPriority;
           recurrence: string | null;
+          parent_task_id: string | null;
           created_at: string;
           completed_at: string | null;
           cancelled_at: string | null;
@@ -72,6 +73,7 @@ export interface Database {
           deadline?: string | null;
           priority?: TaskPriority;
           recurrence?: string | null;
+          parent_task_id?: string | null;
           created_at?: string;
           completed_at?: string | null;
           cancelled_at?: string | null;

@@ -18,6 +18,20 @@ export const intentSchema = z.discriminatedUnion("action", [
     estimatedMinutes: z.coerce.number().int().positive().max(24 * 60).nullish(),
   }),
   z.object({
+    action: z.literal("create_task_with_subtasks"),
+    title,
+    subtasks: z
+      .array(
+        z.object({
+          title,
+          scheduledStart: localNaive.nullish(),
+          estimatedMinutes: z.coerce.number().int().positive().max(24 * 60).nullish(),
+        })
+      )
+      .min(1)
+      .max(10),
+  }),
+  z.object({
     action: z.literal("create_event"),
     title,
     startAt: localNaive,
@@ -27,6 +41,7 @@ export const intentSchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("query_today") }),
   z.object({ action: z.literal("query_pending") }),
+  z.object({ action: z.literal("query_all_tasks") }),
   z.object({ action: z.literal("query_current") }),
   z.object({ action: z.literal("replan_day") }),
   z.object({

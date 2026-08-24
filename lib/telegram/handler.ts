@@ -5,6 +5,7 @@ import {
   listEvents,
 } from "@/lib/events/service";
 import { createTask, listTasks, runTaskAction } from "@/lib/tasks/service";
+import { containerIds, groupWithSubtasks } from "@/lib/tasks/tree";
 import { getSettings } from "@/lib/settings/service";
 import { parseIntoIntent } from "@/lib/ai/parser";
 import type { Intent } from "@/lib/telegram/intents";
@@ -32,9 +33,11 @@ import type { Event, Task } from "@/lib/types";
 const HELP_TEXT = `Puedes decirme cosas como:
 
 • "Añade estudiar mañana a las 18 durante una hora"
+• "Crea la tarea estudiar con subtareas mates a las 11 y lógica a las 13, dos horas cada una"
 • "Ponme reunión con Carlos mañana a las 12 y avísame 10 minutos antes"
 • "¿Qué tengo hoy?"
 • "Muéstrame mis tareas pendientes"
+• "Dime todas las tareas"
 • "¿Qué debería estar haciendo?"
 • "Reorganiza mi tarde"
 • "Organízame mañana"
@@ -167,12 +170,16 @@ async function executeIntent(
   switch (intent.action) {
     case "create_task":
       return createTaskReply(db, userId, intent, timezone);
+    case "create_task_with_subtasks":
+      return createTaskWithSubtasksReply(db, userId, intent, timezone);
     case "create_event":
       return createEventReply(db, userId, intent, timezone);
     case "query_today":
       return queryTodayReply(db, userId, timezone);
     case "query_pending":
       return queryPendingReply(db, userId, timezone);
+    case "query_all_tasks":
+      return queryAllTasksReply(db, userId, timezone);
     case "query_current":
       return queryCurrentReply(db, userId, timezone);
     case "replan_day":
@@ -240,6 +247,84 @@ async function createTaskReply(
   return `Tarea "${task.title}" creada${when}.${learned}`;
 }
 
+/**
+ * Tarea contenedora con subtareas ("crea la tarea estudiar con subtareas
+ * mates a las 11 y lógica a las 13"). El padre hereda la ventana que cubre
+ * a sus hijas; cada hija es un bloque schedulable independiente.
+ */
+async function createTaskWithSubtasksReply(
+  db: Db,
+  userId: string,
+  intent: Extract<Intent, { action: "create_task_with_subtasks" }>,
+  timezone: string
+): Promise<string> {
+  const blocks = intent.subtasks.map((subtask) => {
+    const startIso = subtask.scheduledStart
+      ? localNaiveToUtcIso(subtask.scheduledStart, timezone)
+      : null;
+    const endIso =
+      startIso && subtask.estimatedMinutes
+        ? new Date(
+            new Date(startIso).getTime() + subtask.estimatedMinutes * 60_000
+          ).toISOString()
+        : null;
+    return {
+      title: subtask.title,
+      estimatedMinutes: subtask.estimatedMinutes ?? null,
+      startIso,
+      endIso,
+    };
+  });
+
+  const starts = blocks
+    .map((block) => block.startIso)
+    .filter((iso): iso is string => iso !== null)
+    .sort();
+  const ends = blocks
+    .map((block) => block.endIso)
+    .filter((iso): iso is string => iso !== null)
+    .sort();
+
+  const parent = await createTask(db, userId, {
+    title: intent.title,
+    status: "PENDING",
+    priority: "MEDIUM",
+    scheduledStart: starts.length > 0 ? new Date(starts[0]) : null,
+    scheduledEnd: ends.length > 0 ? new Date(ends[ends.length - 1]) : null,
+  });
+
+  for (const block of blocks) {
+    await createTask(db, userId, {
+      title: block.title,
+      status: "PENDING",
+      priority: "MEDIUM",
+      estimatedMinutes: block.estimatedMinutes,
+      scheduledStart: block.startIso ? new Date(block.startIso) : null,
+      scheduledEnd: block.endIso ? new Date(block.endIso) : null,
+      parentTaskId: parent.id,
+    });
+  }
+
+  const lines = [
+    `Tarea "${parent.title}" creada con ${blocks.length} subtarea${blocks.length === 1 ? "" : "s"}:`,
+  ];
+  for (const block of blocks) {
+    lines.push(`• ${describeSubtaskBlock(block, timezone)}`);
+  }
+  return lines.join("\n");
+}
+
+function describeSubtaskBlock(
+  block: { title: string; startIso: string | null; endIso: string | null },
+  timezone: string
+): string {
+  if (!block.startIso) {
+    return `${block.title} — sin hora`;
+  }
+  const end = block.endIso ? ` → ${formatTimeIn(block.endIso, timezone)}` : "";
+  return `${block.title} — ${describeCompact(block.startIso, timezone)}${end}`;
+}
+
 async function createEventReply(
   db: Db,
   userId: string,
@@ -272,7 +357,14 @@ async function queryTodayReply(
     todaysEvents(db, userId, timezone),
   ]);
 
-  const hoy = computeHoyState(tasks, events, new Date());
+  // Las tareas contenedoras son solo agrupaciones; el trabajo real son
+  // sus subtareas, así que no se muestran dos veces.
+  const containers = containerIds(tasks);
+  const hoy = computeHoyState(
+    tasks.filter((task) => !containers.has(task.id)),
+    events,
+    new Date()
+  );
   const todayKey = civilDateKeyIn(new Date(), timezone);
   const todayItems = hoy.timeline.filter((item) => item.startAt && civilDateKeyIn(new Date(item.startAt), timezone) === todayKey);
 
@@ -331,6 +423,16 @@ async function queryPendingReply(
     .sort(byScheduledStart);
   const undated = active.filter((task) => referenceOf(task) === null);
 
+  const describePendingLine = (task: Task, verb: string): string => {
+    const when =
+      verb === "vencía"
+        ? describeCompact(referenceOf(task), timezone)
+        : describeCompact(task.scheduledStart, timezone);
+    return `${task.title}${describeMinutes(task.estimatedMinutes)} — ${verb} ${when}`;
+  };
+  const describeUndatedLine = (task: Task): string =>
+    `${task.title}${describeMinutes(task.estimatedMinutes)}`;
+
   const lines = [
     `Tienes ${active.length} tarea${active.length === 1 ? "" : "s"} pendiente${active.length === 1 ? "" : "s"}:`,
     "",
@@ -338,28 +440,76 @@ async function queryPendingReply(
 
   if (overdue.length > 0) {
     lines.push("ATRASADAS");
-    for (const task of overdue) {
-      lines.push(
-        `${task.title}${describeMinutes(task.estimatedMinutes)} — vencía ${describeCompact(referenceOf(task), timezone)}`
-      );
+    for (const family of groupWithSubtasks(overdue)) {
+      lines.push(describePendingLine(family[0], "vencía"));
+      for (const child of family.slice(1)) {
+        lines.push(SUBTASK_PREFIX + describePendingLine(child, "vencía"));
+      }
     }
     lines.push("");
   }
 
   if (upcoming.length > 0) {
     lines.push("PRÓXIMAS");
-    for (const task of upcoming) {
-      lines.push(
-        `${task.title}${describeMinutes(task.estimatedMinutes)} — ${describeCompact(task.scheduledStart, timezone)}`
-      );
+    for (const family of groupWithSubtasks(upcoming)) {
+      lines.push(describePendingLine(family[0], "empieza"));
+      for (const child of family.slice(1)) {
+        lines.push(SUBTASK_PREFIX + describePendingLine(child, "empieza"));
+      }
     }
     lines.push("");
   }
 
   if (undated.length > 0) {
     lines.push("SIN FECHA");
-    for (const task of undated) {
-      lines.push(`${task.title}${describeMinutes(task.estimatedMinutes)}`);
+    for (const family of groupWithSubtasks(undated)) {
+      lines.push(describeUndatedLine(family[0]));
+      for (const child of family.slice(1)) {
+        lines.push(SUBTASK_PREFIX + describeUndatedLine(child));
+      }
+    }
+    lines.push("");
+  }
+
+  return lines.join("\n").trim();
+}
+
+async function queryAllTasksReply(
+  db: Db,
+  userId: string,
+  timezone: string
+): Promise<string> {
+  const tasks = await listTasks(db, userId);
+
+  if (tasks.length === 0) {
+    return "Todavía no has creado ninguna tarea.";
+  }
+
+  const groups: { label: string; statuses: Task["status"][] }[] = [
+    { label: "PENDIENTES", statuses: ["PENDING", "IN_PROGRESS"] },
+    { label: "COMPLETADAS", statuses: ["COMPLETED"] },
+    { label: "CANCELADAS", statuses: ["CANCELLED"] },
+  ];
+
+  const lines = [
+    `Tienes ${tasks.length} tarea${tasks.length === 1 ? "" : "s"} en total:`,
+    "",
+  ];
+
+  const describeLine = (task: Task): string =>
+    `${task.title} — creada el ${describeCompact(task.createdAt, timezone)}`;
+
+  for (const group of groups) {
+    const groupTasks = tasks.filter((task) =>
+      group.statuses.includes(task.status)
+    );
+    if (groupTasks.length === 0) continue;
+    lines.push(group.label);
+    for (const family of groupWithSubtasks(groupTasks)) {
+      lines.push(describeLine(family[0]));
+      for (const child of family.slice(1)) {
+        lines.push(SUBTASK_PREFIX + describeLine(child));
+      }
     }
     lines.push("");
   }
@@ -377,7 +527,12 @@ async function queryCurrentReply(
     todaysEvents(db, userId, timezone),
   ]);
 
-  const hoy = computeHoyState(tasks, events, new Date());
+  const containers = containerIds(tasks);
+  const hoy = computeHoyState(
+    tasks.filter((task) => !containers.has(task.id)),
+    events,
+    new Date()
+  );
 
   if (!hoy.current) {
     return "Ahora mismo no tienes ninguna tarea en curso. Es buen momento para adelantar trabajo.";
@@ -407,11 +562,14 @@ async function replanDayReply(
   const todayKey = civilDateKeyIn(now, timezone);
 
   // Tareas de hoy con hora; las IN_PROGRESS cuentan aunque empezaran ayer.
+  // Los contenedores se mueven a través de sus subtareas.
+  const containers = containerIds(tasks);
   const todaysTasks = tasks.filter(
     (task) =>
-      (task.scheduledStart !== null &&
+      !containers.has(task.id) &&
+      ((task.scheduledStart !== null &&
         civilDateKeyIn(new Date(task.scheduledStart), timezone) === todayKey) ||
-      task.status === "IN_PROGRESS"
+        task.status === "IN_PROGRESS")
   );
 
   const proposal = buildReplanProposal(todaysTasks, events, now);
@@ -467,9 +625,11 @@ async function planDayReply(
   const fixedEvents = events.filter((event) => event.status === "CONFIRMED");
 
   const tasks = await listTasks(db, userId);
+  const planContainers = containerIds(tasks);
   const candidates: PlanCandidate[] = tasks
     .filter(
       (task) =>
+        !planContainers.has(task.id) &&
         (task.status === "PENDING" || task.status === "IN_PROGRESS") &&
         (!task.scheduledStart ||
           civilDateKeyIn(new Date(task.scheduledStart), timezone) === targetDay)
@@ -728,6 +888,8 @@ function byScheduledStart(a: Task, b: Task): number {
   const bv = b.scheduledStart ?? "9999";
   return av.localeCompare(bv);
 }
+
+const SUBTASK_PREFIX = "  ↳ ";
 
 function describeInstant(iso: string | null, timezone: string): string {
   if (!iso) return "sin hora";

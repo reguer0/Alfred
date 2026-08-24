@@ -103,9 +103,18 @@ async function collectTaskMessages(
   dedupeSince: Date
 ): Promise<PendingMessage[]> {
   const tasks = await listTasks(db, user.userId);
+  // Las contenedoras agrupan subtareas; los avisos corresponden a los
+  // bloques reales (las hojas), no al padre.
+  const containers = new Set<string>();
+  for (const task of tasks) {
+    if (task.parentTaskId) {
+      containers.add(task.parentTaskId);
+    }
+  }
   const messages: PendingMessage[] = [];
 
   for (const task of tasks) {
+    if (containers.has(task.id)) continue;
     if (!["PENDING", "IN_PROGRESS"].includes(task.status)) continue;
 
     if (task.scheduledStart) {

@@ -71,6 +71,15 @@ export async function createTask(
   userId: string,
   input: CreateTaskInput
 ): Promise<Task> {
+  // Subtareas: el padre debe existir, ser del usuario y no ser a su vez
+  // una subtarea (máximo un nivel de anidación).
+  if (input.parentTaskId) {
+    const parent = await getTask(db, userId, input.parentTaskId);
+    if (parent.parentTaskId) {
+      throw new BadRequestError("Una subtarea no puede tener más subtareas");
+    }
+  }
+
   const { data, error } = await db
     .from("tasks")
     .insert({
@@ -84,6 +93,7 @@ export async function createTask(
       deadline: toDate(input.deadline),
       priority: input.priority,
       recurrence: input.recurrence ?? null,
+      parent_task_id: input.parentTaskId ?? null,
     })
     .select("*")
     .single();

@@ -17,6 +17,7 @@ function completedTask(overrides: Partial<Task>): Task {
     deadline: null,
     priority: "MEDIUM",
     recurrence: null,
+    parentTaskId: null,
     createdAt: "2026-08-01T00:00:00Z",
     completedAt: "2026-08-01T10:25:00Z", // 85 min reales
     cancelledAt: null,
