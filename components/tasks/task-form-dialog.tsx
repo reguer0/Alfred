@@ -93,6 +93,25 @@ function TaskForm({ task, onClose }: TaskFormProps) {
   const [startValue, setStartValue] = useState(() =>
     toDatetimeLocalValue(task?.scheduledStart)
   );
+
+  // Atajos de hora de inicio; el campo sigue siendo editable a mano para
+  // cualquier otra hora. Vacío = tarea sin hora.
+  function setStartPreset(preset: "now" | "1h" | "tomorrow" | "clear") {
+    if (preset === "clear") {
+      setStartValue("");
+      return;
+    }
+    const now = new Date();
+    let target = now;
+    if (preset === "1h") {
+      target = new Date(now.getTime() + 60 * 60_000);
+    } else if (preset === "tomorrow") {
+      target = new Date(now);
+      target.setDate(target.getDate() + 1);
+      target.setHours(9, 0, 0, 0);
+    }
+    setStartValue(toDatetimeLocalValue(target.toISOString()));
+  }
   const [titleValue, setTitleValue] = useState(task?.title ?? "");
   const [durationValue, setDurationValue] = useState(
     task?.estimatedMinutes != null ? String(task.estimatedMinutes) : ""
@@ -306,7 +325,30 @@ function TaskForm({ task, onClose }: TaskFormProps) {
 
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
-          <Label htmlFor="scheduledStart">Empieza</Label>
+          <div className="flex items-baseline justify-between gap-2">
+            <Label htmlFor="scheduledStart">Empieza</Label>
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  ["now", "Ahora"],
+                  ["1h", "En 1 h"],
+                  ["tomorrow", "Mañana 9:00"],
+                  ["clear", "Sin hora"],
+                ] as const
+              ).map(([preset, label]) => (
+                <Button
+                  key={preset}
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2 text-xs text-muted-foreground"
+                  onClick={() => setStartPreset(preset)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </div>
           <Input
             id="scheduledStart"
             name="scheduledStart"

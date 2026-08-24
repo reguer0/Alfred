@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Estado local del worker de Trigger.dev (artefactos generados).
+    ".trigger/**",
   ]),
 ]);
 

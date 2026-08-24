@@ -3,8 +3,9 @@ import type { Event, Task } from "@/lib/types";
 
 export interface CurrentTaskInfo {
   task: Task;
-  progress: number;
-  minutesLeft: number;
+  // Con hora de fin se pueden calcular; sin ella, son nulos.
+  progress: number | null;
+  minutesLeft: number | null;
 }
 
 export interface TimelineItem {
@@ -58,13 +59,14 @@ export function computeHoyState(tasks: Task[], events: Event[], now: Date): HoyS
     (ACTIVE_TASK_STATUSES as readonly string[]).includes(task.status)
   );
 
+  // Tarea actual: su hora de inicio ya llegó y (si tiene fin) aún no pasó.
+  // No exigir fin evita que las tareas abiertas ("empieza ya") desaparezcan.
   const currentEntry = activeTasks
     .filter(
       (task) =>
         task.scheduledStart &&
-        task.scheduledEnd &&
         new Date(task.scheduledStart) <= now &&
-        now < new Date(task.scheduledEnd)
+        (!task.scheduledEnd || now < new Date(task.scheduledEnd))
     )
     .sort(
       (a, b) =>
@@ -72,12 +74,16 @@ export function computeHoyState(tasks: Task[], events: Event[], now: Date): HoyS
     )[0];
 
   let current: CurrentTaskInfo | null = null;
-  if (currentEntry?.scheduledStart && currentEntry.scheduledEnd) {
+  if (currentEntry?.scheduledStart) {
     const start = new Date(currentEntry.scheduledStart).getTime();
-    const end = new Date(currentEntry.scheduledEnd).getTime();
-    const progress = Math.min(100, Math.max(0, ((now.getTime() - start) / (end - start)) * 100));
-    const minutesLeft = Math.max(0, Math.round((end - now.getTime()) / 60_000));
-    current = { task: currentEntry, progress, minutesLeft };
+    if (currentEntry.scheduledEnd) {
+      const end = new Date(currentEntry.scheduledEnd).getTime();
+      const progress = Math.min(100, Math.max(0, ((now.getTime() - start) / (end - start)) * 100));
+      const minutesLeft = Math.max(0, Math.round((end - now.getTime()) / 60_000));
+      current = { task: currentEntry, progress, minutesLeft };
+    } else {
+      current = { task: currentEntry, progress: null, minutesLeft: null };
+    }
   }
 
   const upcomingTasks = activeTasks

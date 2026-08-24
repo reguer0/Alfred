@@ -9,6 +9,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TaskFormDialog } from "@/components/tasks/task-form-dialog";
 import { TaskRowActions } from "@/components/tasks/task-row-actions";
 import { formatDateTime, formatTime } from "@/lib/utils/date";
+import { isTaskActiveNow } from "@/lib/tasks/active";
 import { subtasksByParent } from "@/lib/tasks/tree";
 import type { Task, TaskRecurrence, TaskStatus } from "@/lib/types";
 
@@ -87,6 +88,19 @@ function TaskCard({ task, expand }: { task: Task; expand?: ExpandToggle }) {
             <Badge variant={STATUS_BADGE_VARIANTS[task.status]}>
               {STATUS_LABELS[task.status]}
             </Badge>
+            {task.status === "PENDING" && isTaskActiveNow(task) && (
+              <Badge
+                variant="default"
+                className="gap-1.5"
+                title="Su hora de inicio ya llegó: márcala como iniciada si estás con ella"
+              >
+                <span className="relative flex size-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary-foreground opacity-75" />
+                  <span className="relative inline-flex size-2 rounded-full bg-primary-foreground" />
+                </span>
+                Debería estar en curso
+              </Badge>
+            )}
             {task.priority === "HIGH" && (
               <Badge variant="destructive">Prioritaria</Badge>
             )}

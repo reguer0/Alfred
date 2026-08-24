@@ -1,15 +1,17 @@
 #!/usr/bin/env node
-// Lanza el dev server de Next y el bot de Telegram juntos.
-// Uso: pnpm dev:all  (Ctrl+C apaga los dos; si uno cae, se apaga el otro)
+// Lanza el dev server de Next, el bot de Telegram y el worker de
+// Trigger.dev (recordatorios) juntos.
+// Uso: pnpm dev:all  (Ctrl+C apaga todos; si uno cae, se apagan los demás)
 
 import { spawn } from "node:child_process";
 
 const JOBS = [
   { name: "next", command: "pnpm", args: ["dev"] },
   { name: "bot", command: "node", args: ["scripts/telegram-dev.mjs"] },
+  { name: "trigger", command: "node", args: ["scripts/trigger-dev.mjs"] },
 ];
 
-const COLORS = { next: "\x1b[36m", bot: "\x1b[35m" };
+const COLORS = { next: "\x1b[36m", bot: "\x1b[35m", trigger: "\x1b[33m" };
 const RESET = "\x1b[0m";
 const children = [];
 let shuttingDown = false;

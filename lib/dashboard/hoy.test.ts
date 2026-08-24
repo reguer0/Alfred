@@ -47,6 +47,24 @@ describe("computeHoyState", () => {
     expect(current.current?.minutesLeft).toBe(60);
   });
 
+  it("detecta como actual una tarea empezada sin hora de fin", () => {
+    const hoy = computeHoyState(
+      [
+        makeTask({
+          id: "open",
+          scheduledStart: "2026-08-21T09:30:00Z",
+        }),
+      ],
+      [],
+      NOW
+    );
+
+    expect(hoy.current?.task.id).toBe("open");
+    // Sin fin no hay progreso ni minutos restantes calculables.
+    expect(hoy.current?.progress).toBeNull();
+    expect(hoy.current?.minutesLeft).toBeNull();
+  });
+
   it("cuenta como atrasadas las activas con deadline pasado", () => {
     const hoy = computeHoyState(
       [

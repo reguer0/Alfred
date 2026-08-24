@@ -447,7 +447,18 @@ export function runTaskAction(
 }
 
 export async function deleteTask(db: Db, userId: string, id: string): Promise<void> {
-  const current = await getTask(db, userId, id);
+  // Borrado idempotente: si la tarea ya no existe (p. ej. eliminada por
+  // cascada al borrar su padre), no es un error.
+  const { data: current } = await db
+    .from("tasks")
+    .select("id, title")
+    .eq("id", id)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (!current) {
+    return;
+  }
 
   const { error } = await db.from("tasks").delete().eq("id", current.id);
 

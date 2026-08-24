@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Clock, Pencil, Trash2, X } from "lucide-react";
+import { Check, Clock, Pencil, Play, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api-client";
 import { TaskFormDialog } from "@/components/tasks/task-form-dialog";
@@ -23,11 +23,23 @@ export function TaskRowActions({ task }: TaskRowActionsProps) {
     setPending(true);
     try {
       await action();
-      router.refresh();
+    } catch (cause) {
+      // Sin esto el error queda como promesa rechazada sin tratar y la
+      // fila fantasma nunca se refresca.
+      window.alert(cause instanceof Error ? cause.message : "Error inesperado");
     } finally {
+      router.refresh();
       setPending(false);
     }
   }
+
+  const start = () =>
+    run(() =>
+      apiFetch(`/api/tasks/${task.id}/actions`, {
+        method: "POST",
+        body: JSON.stringify({ action: "start" }),
+      })
+    );
 
   const complete = () =>
     run(() =>
@@ -60,6 +72,17 @@ export function TaskRowActions({ task }: TaskRowActionsProps) {
 
   return (
     <div className="flex items-center gap-1">
+      {task.status === "PENDING" && (
+        <Button
+          size="icon"
+          variant="ghost"
+          title="Iniciar"
+          onClick={start}
+          disabled={pending}
+        >
+          <Play className="size-4 text-primary" />
+        </Button>
+      )}
       {isActive && (
         <Button
           size="icon"

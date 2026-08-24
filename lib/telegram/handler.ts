@@ -590,6 +590,10 @@ async function queryCurrentReply(
     return "Ahora mismo no tienes ninguna tarea en curso. Es buen momento para adelantar trabajo.";
   }
 
+  if (hoy.current.minutesLeft === null) {
+    return `Ahora te toca: ${hoy.current.task.title}. No tiene hora de fin; avísame cuando la termines.`;
+  }
+
   const minutes = Math.max(0, Math.round(hoy.current.minutesLeft));
   return `Ahora te toca: ${hoy.current.task.title} (te quedan ${describeDuration(minutes)}).`;
 }
