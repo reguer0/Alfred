@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { apiFetch } from "@/lib/api-client";
 import { datetimeLocalToIso, toDatetimeLocalValue } from "@/lib/utils/date";
@@ -62,6 +63,14 @@ function EventForm({ event, onClose }: EventFormProps) {
   const [startValue, setStartValue] = useState(() =>
     toDatetimeLocalValue(event?.startAt)
   );
+  const [remindAtStart, setRemindAtStart] = useState(event?.remindAtStart ?? true);
+
+  // "" en un input number significa sin valor; el 0 es válido (aviso justo
+  // al empezar), así que no se puede usar `|| null`.
+  function parseOptionalMinutes(raw: FormDataEntryValue | null): number | null {
+    const value = String(raw ?? "").trim();
+    return value === "" ? null : Number(value);
+  }
 
   async function handleSubmit(formEvent: React.FormEvent<HTMLFormElement>) {
     formEvent.preventDefault();
@@ -75,7 +84,8 @@ function EventForm({ event, onClose }: EventFormProps) {
       startAt: datetimeLocalToIso(String(formData.get("startAt") ?? "")),
       endAt: datetimeLocalToIso(String(formData.get("endAt") ?? "")),
       location: String(formData.get("location") ?? "").trim() || null,
-      reminderMinutes: Number(formData.get("reminderMinutes")) || null,
+      reminderMinutes: parseOptionalMinutes(formData.get("reminderMinutes")),
+      remindAtStart,
     };
 
     try {
@@ -157,6 +167,15 @@ function EventForm({ event, onClose }: EventFormProps) {
             placeholder="10"
           />
         </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 rounded-md border border-input bg-input/30 px-3 py-2 text-sm">
+        Avisar al empezar el evento
+        <Switch
+          id="remindAtStart"
+          checked={remindAtStart}
+          onCheckedChange={setRemindAtStart}
+        />
       </div>
 
       <div className="space-y-2">

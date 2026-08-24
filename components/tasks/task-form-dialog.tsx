@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { apiFetch } from "@/lib/api-client";
 import {
   datetimeLocalToIso,
@@ -39,6 +40,13 @@ const RECURRENCES: Array<{ value: TaskRecurrence; label: string }> = [
   { value: "WEEKLY", label: "Cada semana" },
   { value: "MONTHLY", label: "Cada mes" },
 ];
+
+// "" en un input number significa sin valor; el 0 es válido (aviso justo
+// al empezar), así que no se puede usar `|| null`.
+function parseOptionalMinutes(raw: FormDataEntryValue | null): number | null {
+  const value = String(raw ?? "").trim();
+  return value === "" ? null : Number(value);
+}
 
 interface TaskFormDialogProps {
   open: boolean;
@@ -93,6 +101,38 @@ function TaskForm({ task, onClose }: TaskFormProps) {
     title: string;
     data: DurationSuggestion;
   } | null>(null);
+  const [remindAtStart, setRemindAtStart] = useState(task?.remindAtStart ?? true);
+  // Candidatas a ser tarea padre: solo al crear (una subtarea nace con padre,
+  // como en Telegram) y nunca otra subtarea, para mantener un solo nivel.
+  const [parentOptions, setParentOptions] = useState<Task[]>([]);
+
+  useEffect(() => {
+    if (task) {
+      return;
+    }
+
+    let cancelled = false;
+    apiFetch<Task[]>("/api/tasks")
+      .then((tasks) => {
+        if (!cancelled) {
+          setParentOptions(
+            tasks.filter(
+              (candidate) =>
+                !candidate.parentTaskId &&
+                candidate.status !== "COMPLETED" &&
+                candidate.status !== "CANCELLED"
+            )
+          );
+        }
+      })
+      .catch(() => {
+        // La lista de padres es opcional: si falla, se crea sin padre.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [task]);
 
   // Aprendizaje de tiempos (§30): mientras se escribe el título se busca
   // en el historial si suele tardarse más o menos de lo estimado.
@@ -133,10 +173,11 @@ function TaskForm({ task, onClose }: TaskFormProps) {
     setError(null);
 
     const formData = new FormData(event.currentTarget);
+    const parentRaw = String(formData.get("parentTaskId") ?? "");
     const payload = {
       title: String(formData.get("title") ?? "").trim(),
       description: String(formData.get("description") ?? "").trim() || null,
-      estimatedMinutes: Number(formData.get("estimatedMinutes")) || null,
+      estimatedMinutes: parseOptionalMinutes(formData.get("estimatedMinutes")),
       priority: String(formData.get("priority") ?? "MEDIUM"),
       recurrence: (() => {
         const raw = String(formData.get("recurrence") ?? "NONE");
@@ -145,6 +186,10 @@ function TaskForm({ task, onClose }: TaskFormProps) {
       scheduledStart: datetimeLocalToIso(String(formData.get("scheduledStart") ?? "")),
       scheduledEnd: datetimeLocalToIso(String(formData.get("scheduledEnd") ?? "")),
       deadline: datetimeLocalToIso(String(formData.get("deadline") ?? "")),
+      reminderMinutes: parseOptionalMinutes(formData.get("reminderMinutes")),
+      remindAtStart,
+      // El padre solo se asigna al crear; cambiarlo después no está soportado.
+      ...(task ? {} : { parentTaskId: parentRaw === "NONE" ? null : parentRaw || null }),
     };
 
     try {
@@ -189,6 +234,25 @@ function TaskForm({ task, onClose }: TaskFormProps) {
           rows={2}
         />
       </div>
+
+      {!task && (
+        <div className="space-y-2">
+          <Label htmlFor="parentTaskId">Tarea padre (opcional)</Label>
+          <Select name="parentTaskId" defaultValue="NONE">
+            <SelectTrigger id="parentTaskId" className="w-full">
+              <SelectValue placeholder="Sin tarea padre" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="NONE">Tarea independiente</SelectItem>
+              {parentOptions.map((candidate) => (
+                <SelectItem key={candidate.id} value={candidate.id}>
+                  {candidate.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
@@ -289,6 +353,32 @@ function TaskForm({ task, onClose }: TaskFormProps) {
             ))}
           </SelectContent>
         </Select>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="reminderMinutes">Aviso previo (min antes)</Label>
+          <Input
+            id="reminderMinutes"
+            name="reminderMinutes"
+            type="number"
+            min={0}
+            max={10080}
+            defaultValue={task?.reminderMinutes ?? ""}
+            placeholder="10"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="remindAtStart">Al empezar</Label>
+          <div className="flex h-9 items-center justify-between gap-3 rounded-md border border-input bg-input/30 px-3 text-sm">
+            Avisar al empezar
+            <Switch
+              id="remindAtStart"
+              checked={remindAtStart}
+              onCheckedChange={setRemindAtStart}
+            />
+          </div>
+        </div>
       </div>
 
       {error && <p className="text-sm text-destructive">{error}</p>}

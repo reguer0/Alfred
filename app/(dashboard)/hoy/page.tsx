@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { listEvents } from "@/lib/events/service";
 import { listTasks } from "@/lib/tasks/service";
 import { containerIds } from "@/lib/tasks/tree";
+import { getSettings } from "@/lib/settings/service";
 import { formatDateLong } from "@/lib/utils/date";
 
 export const metadata: Metadata = {
@@ -25,11 +26,11 @@ export default async function HoyPage() {
 
   const db = await createClient();
   const now = new Date();
-  const [tasks, events] = await Promise.all([
+  const [tasks, events, settings] = await Promise.all([
     listTasks(db, user.id),
     listEvents(db, user.id),
+    getSettings(db, user.id),
   ]);
-
   // Las contenedoras agrupan subtareas; el trabajo real son las hojas.
   const containers = containerIds(tasks);
   const hoy = computeHoyState(
@@ -38,10 +39,28 @@ export default async function HoyPage() {
     now
   );
 
+  const hour = Number(
+    new Intl.DateTimeFormat("es-ES", {
+      hour: "numeric",
+      hourCycle: "h23",
+      timeZone: settings.timezone,
+    }).format(now)
+  );
+  const greeting =
+    hour < 7
+      ? "Todavía de pie, señor"
+      : hour < 13
+        ? "Buenos días, señor"
+        : hour < 21
+          ? "Buenas tardes, señor"
+          : "Buenas noches, señor";
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Hoy</h1>
+      <div className="page-header flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="font-heading text-2xl font-semibold tracking-wide">
+          {greeting}
+        </h1>
         <p className="text-sm text-muted-foreground">
           {formatDateLong(now)} ·{" "}
           {hoy.estimatedMinutesLeft > 0

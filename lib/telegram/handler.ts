@@ -24,7 +24,7 @@ import {
 import { suggestDayPlan } from "@/lib/planning/ai";
 import type { PlanCandidate, PlanEventBlock } from "@/lib/planning/schema";
 import { validatePlanSlots } from "@/lib/planning/validate";
-import { civilDateKeyIn, dayRangeInTz, localNaiveToUtcIso } from "@/lib/utils/date";
+import { civilDateKeyIn, dayRangeInTz, keepTimeOnDay, localNaiveToUtcIso } from "@/lib/utils/date";
 import { describeDuration } from "@/lib/utils/duration";
 import { suggestDuration } from "@/lib/stats/learned-duration";
 import type { Db } from "@/lib/supabase/types";
@@ -838,9 +838,15 @@ async function moveTaskReply(
     return `No encuentro ninguna tarea que coincida con "${intent.titleHint}".`;
   }
 
+  // "Muéveme X a mañana": fecha sin hora → conserva la hora que tenía
+  // (o 09:00 si no tenía ninguna).
+  const newStartLocal = intent.newStart.includes("T")
+    ? intent.newStart
+    : keepTimeOnDay(intent.newStart, task.scheduledStart, timezone);
+
   const updated = await runTaskAction(db, userId, task.id, {
     action: "move",
-    newStart: new Date(localNaiveToUtcIso(intent.newStart, timezone)),
+    newStart: new Date(localNaiveToUtcIso(newStartLocal, timezone)),
     newEnd: intent.newEnd
       ? new Date(localNaiveToUtcIso(intent.newEnd, timezone))
       : undefined,

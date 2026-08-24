@@ -28,10 +28,10 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
                     item.status === "COMPLETED"
                       ? "bg-emerald-500"
                       : item.status === "CANCELLED"
-                        ? "bg-zinc-400"
+                        ? "bg-zinc-500"
                         : item.type === "event"
-                          ? "bg-blue-500"
-                          : "bg-amber-500"
+                          ? "bg-sky-500"
+                          : "bg-primary"
                   }`}
                 />
                 <div className="flex flex-wrap items-center gap-2 text-sm">

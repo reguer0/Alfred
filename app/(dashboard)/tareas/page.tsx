@@ -27,7 +27,7 @@ export default async function TareasPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Tareas y eventos</h1>
+        <h1 className="font-heading page-header text-2xl font-semibold tracking-wide">Tareas y eventos</h1>
         <p className="text-sm text-muted-foreground">
           Crea, edita, completa, pospone o cancela. Todo se sincroniza con Telegram.
         </p>

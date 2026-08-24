@@ -125,6 +125,37 @@ export function civilDateKeyIn(date: Date, tz: string): string {
   return civilFormatterIn(tz).format(date);
 }
 
+/**
+ * Fecha destino conservando la hora local que tenía la tarea
+ * ("muéveme el informe a mañana"): si no tenía hora, cae a las 09:00.
+ */
+export function keepTimeOnDay(
+  targetDay: string,
+  referenceIso: string | null,
+  tz: string,
+  fallbackTime = "09:00"
+): string {
+  let hour = fallbackTime.slice(0, 2);
+  let minute = fallbackTime.slice(3, 5);
+
+  if (referenceIso) {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZone: tz,
+    }).formatToParts(new Date(referenceIso));
+    const hh = parts.find((part) => part.type === "hour")?.value;
+    const mm = parts.find((part) => part.type === "minute")?.value;
+    if (hh && mm) {
+      hour = hh;
+      minute = mm;
+    }
+  }
+
+  return `${targetDay}T${hour}:${minute}`;
+}
+
 export function localNaiveToUtcIso(localNaive: string, tz: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(localNaive.trim());
   if (!match) {

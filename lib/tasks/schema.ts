@@ -22,23 +22,30 @@ const taskBaseSchema = z.object({
   recurrence: z.enum(TASK_RECURRENCES).nullish(),
 });
 
+// Preferencias de aviso compartidas por creación y edición: minutos antes
+// del inicio y si avisar al llegar la hora (por defecto sí, lo aplica la BBDD).
+export const reminderPrefsSchema = {
+  reminderMinutes: z.coerce.number().int().min(0).max(7 * 24 * 60).nullish(),
+  remindAtStart: z.boolean().nullish(),
+};
+
 export const createTaskSchema = taskBaseSchema
   .extend({
     parentTaskId: z.uuid("Id de tarea padre no válido").nullish(),
-    // Preferencias de aviso: minutos antes del inicio y si avisar al llegar
-    // la hora (por defecto sí, lo aplica la BBDD).
-    reminderMinutes: z.coerce.number().int().min(0).max(7 * 24 * 60).nullish(),
-    remindAtStart: z.boolean().nullish(),
+    ...reminderPrefsSchema,
   })
   .refine(
     dateRangeRefinement.refine,
     { error: dateRangeRefinement.error, path: dateRangeRefinement.path }
   );
 
-export const updateTaskSchema = taskBaseSchema.partial().refine(
-  dateRangeRefinement.refine,
-  { error: dateRangeRefinement.error, path: dateRangeRefinement.path }
-);
+export const updateTaskSchema = taskBaseSchema
+  .extend(reminderPrefsSchema)
+  .partial()
+  .refine(
+    dateRangeRefinement.refine,
+    { error: dateRangeRefinement.error, path: dateRangeRefinement.path }
+  );
 
 export const taskIdSchema = z.uuid("Id de tarea no válido");
 

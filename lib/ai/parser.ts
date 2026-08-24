@@ -21,6 +21,7 @@ Acciones disponibles:
 
 Reglas:
 - Fechas relativas ("mañana", "el jueves", "hoy a las 18") calcúlalas respecto a la fecha actual dada en el contexto, en la zona horaria del usuario.
+- En move_task, si piden mover "a mañana"/"al viernes" sin hora concreta, usa solo la fecha ("AAAA-MM-DD") en newStart; el sistema conserva la hora actual de la tarea.
 - Si dicen "una hora"/"media hora" usa estimatedMinutes 60/30; "hora y media" 90.
 - titleHint: usa las palabras distintivas del título, sin fechas ni horas.
 - Reuniones/citas/quedadas → create_event. Trabajos/estudio/encargos → create_task.

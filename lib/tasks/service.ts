@@ -141,6 +141,10 @@ export async function updateTask(
   if (patch.priority !== undefined) updates.priority = patch.priority;
   if (patch.recurrence !== undefined)
     updates.recurrence = patch.recurrence ?? null;
+  if (patch.reminderMinutes !== undefined)
+    updates.reminder_minutes = patch.reminderMinutes ?? null;
+  if (patch.remindAtStart !== undefined)
+    updates.remind_at_start = patch.remindAtStart ?? true;
 
   const { data, error } = await db
     .from("tasks")

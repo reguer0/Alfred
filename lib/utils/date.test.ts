@@ -3,9 +3,28 @@ import {
   addDays,
   civilDateKey,
   dayRangeInTz,
+  keepTimeOnDay,
   localNaiveToUtcIso,
   startOfWeek,
 } from "@/lib/utils/date";
+
+describe("keepTimeOnDay", () => {
+  it("conserva la hora local de la tarea original", () => {
+    // 2026-08-20T17:30Z son las 19:30 en Madrid en verano.
+    const naive = keepTimeOnDay(
+      "2026-08-25",
+      "2026-08-20T17:30:00Z",
+      "Europe/Madrid"
+    );
+    expect(naive).toBe("2026-08-25T19:30");
+  });
+
+  it("usa 09:00 si la tarea no tenía hora planificada", () => {
+    expect(keepTimeOnDay("2026-08-25", null, "Europe/Madrid")).toBe(
+      "2026-08-25T09:00"
+    );
+  });
+});
 
 describe("localNaiveToUtcIso", () => {
   it("convierte hora de invierno (CET, UTC+1)", () => {

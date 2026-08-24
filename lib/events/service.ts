@@ -105,6 +105,8 @@ export async function updateEvent(
   if (patch.location !== undefined) updates.location = patch.location ?? null;
   if (patch.reminderMinutes !== undefined)
     updates.reminder_minutes = patch.reminderMinutes ?? null;
+  if (patch.remindAtStart !== undefined)
+    updates.remind_at_start = patch.remindAtStart ?? true;
 
   const { data, error } = await db
     .from("events")

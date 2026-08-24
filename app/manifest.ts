@@ -4,16 +4,22 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Alfred",
     short_name: "Alfred",
-    description: "Asistente personal de gestión del tiempo y productividad",
+    description: "Su mayordomo digital de gestión del tiempo y productividad.",
     start_url: "/hoy",
     display: "standalone",
     background_color: "#0a0a0a",
     theme_color: "#0a0a0a",
     icons: [
       {
-        src: "/icon.svg",
-        sizes: "any",
-        type: "image/svg+xml",
+        src: "/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
         purpose: "any",
       },
     ],

@@ -85,7 +85,7 @@ export default async function CalendarioPage({
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Calendario</h1>
+          <h1 className="font-heading page-header text-2xl font-semibold tracking-wide">Calendario</h1>
           <p className="text-sm text-muted-foreground">
             Semana del {formatDateLong(weekStart)} al{" "}
             {formatDateLong(addDays(weekStart, 6))}
