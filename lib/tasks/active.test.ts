@@ -13,6 +13,7 @@ function makeTask(overrides: Partial<Task>): Task {
     priority: "MEDIUM",
     recurrence: null,
     parentTaskId: null,
+    seriesId: null,
     reminderMinutes: 10,
     remindAtStart: true,
     ...overrides,

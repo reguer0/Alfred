@@ -57,6 +57,7 @@ export interface Database {
           priority: TaskPriority;
           recurrence: string | null;
           parent_task_id: string | null;
+          series_id: string | null;
           reminder_minutes: number | null;
           remind_at_start: boolean;
           created_at: string;
@@ -76,6 +77,7 @@ export interface Database {
           priority?: TaskPriority;
           recurrence?: string | null;
           parent_task_id?: string | null;
+          series_id?: string | null;
           reminder_minutes?: number | null;
           remind_at_start?: boolean;
           created_at?: string;

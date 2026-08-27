@@ -10,7 +10,12 @@ import {
   type TaskListQuery,
   type UpdateTaskInput,
 } from "@/lib/tasks/schema";
-import { ACTIVE_TASK_STATUSES, type Task, type TaskRecurrence } from "@/lib/types";
+import {
+  ACTIVE_TASK_STATUSES,
+  type Task,
+  type TaskPriority,
+  type TaskRecurrence,
+} from "@/lib/types";
 import { toIsoOrNull } from "@/lib/utils/date";
 import type { Database } from "@/lib/types/database";
 
@@ -227,37 +232,53 @@ export function advanceOccurrence(from: Date, recurrence: Recurrence): Date {
   return next;
 }
 
-async function createNextRecurrence(
-  db: Db,
-  userId: string,
-  completed: Task & { scheduledStart: string; recurrence: TaskRecurrence }
-): Promise<void> {
-  const start = new Date(completed.scheduledStart);
-  let nextStart = start;
-  do {
-    nextStart = advanceOccurrence(nextStart, completed.recurrence);
-  } while (nextStart.getTime() <= Date.now());
+/**
+ * Datos mínimos de una serie recurrente para generar sus instancias.
+ * `id` es siempre el ancla de la serie; `seriesId` lo usan las instancias
+ * generadas al ser completadas.
+ */
+export interface RecurrenceSeed {
+  id: string;
+  userId: string;
+  title: string;
+  description: string | null;
+  estimatedMinutes: number | null;
+  scheduledStart: string;
+  scheduledEnd: string | null;
+  priority: TaskPriority;
+  recurrence: TaskRecurrence;
+  seriesId: string | null;
+}
 
+/** Crea una instancia de la serie y registra su actividad. */
+export async function insertOccurrence(
+  db: Db,
+  seed: RecurrenceSeed,
+  nextStart: Date,
+  seriesAnchor: string
+): Promise<void> {
   const durationMs =
-    completed.scheduledEnd !== null
-      ? new Date(completed.scheduledEnd).getTime() - start.getTime()
+    seed.scheduledEnd !== null
+      ? new Date(seed.scheduledEnd).getTime() -
+        new Date(seed.scheduledStart).getTime()
       : null;
 
   const { data, error } = await db
     .from("tasks")
     .insert({
-      user_id: userId,
-      title: completed.title,
-      description: completed.description,
+      user_id: seed.userId,
+      title: seed.title,
+      description: seed.description,
       status: "PENDING",
-      estimated_minutes: completed.estimatedMinutes,
+      estimated_minutes: seed.estimatedMinutes,
       scheduled_start: nextStart.toISOString(),
       scheduled_end:
         durationMs !== null
           ? new Date(nextStart.getTime() + durationMs).toISOString()
           : null,
-      priority: completed.priority,
-      recurrence: completed.recurrence,
+      priority: seed.priority,
+      recurrence: seed.recurrence,
+      series_id: seriesAnchor,
     })
     .select("id")
     .single();
@@ -267,11 +288,51 @@ async function createNextRecurrence(
   }
 
   await logActivity(db, {
-    userId,
+    userId: seed.userId,
     action: "TASK_CREATED",
     taskId: data.id,
-    metadata: { recurrenceOf: completed.id },
+    metadata: { recurrenceOf: seriesAnchor },
   });
+}
+
+/** Fechas ya materializadas de una serie (ancla + sus instancias). */
+export async function occurrenceDates(
+  db: Db,
+  seriesAnchor: string
+): Promise<Set<string>> {
+  const { data, error } = await db
+    .from("tasks")
+    .select("scheduled_start")
+    .or(`id.eq.${seriesAnchor},series_id.eq.${seriesAnchor}`)
+    .not("scheduled_start", "is", null);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return new Set(data.flatMap((row) => (row.scheduled_start ? [row.scheduled_start] : [])));
+}
+
+async function createNextRecurrence(
+  db: Db,
+  userId: string,
+  completed: Task & { scheduledStart: string; recurrence: TaskRecurrence }
+): Promise<void> {
+  const seriesAnchor = completed.seriesId ?? completed.id;
+
+  const start = new Date(completed.scheduledStart);
+  let nextStart = start;
+  do {
+    nextStart = advanceOccurrence(nextStart, completed.recurrence);
+  } while (nextStart.getTime() <= Date.now());
+
+  // Si el escaneo ya materializó esa fecha, no duplicar.
+  const existing = await occurrenceDates(db, seriesAnchor);
+  if (existing.has(nextStart.toISOString())) {
+    return;
+  }
+
+  await insertOccurrence(db, { ...completed, seriesId: null }, nextStart, seriesAnchor);
 }
 
 export async function cancelTask(

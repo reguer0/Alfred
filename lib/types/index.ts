@@ -69,6 +69,7 @@ export interface Task {
   priority: TaskPriority;
   recurrence: TaskRecurrence | null;
   parentTaskId: string | null;
+  seriesId: string | null;
   reminderMinutes: number | null;
   remindAtStart: boolean;
   createdAt: string;

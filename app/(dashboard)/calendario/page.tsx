@@ -62,7 +62,12 @@ export default async function CalendarioPage({
   });
 
   const calendarTasks = tasks
-    .filter((task) => task.scheduledStart !== null && task.status !== "CANCELLED")
+    .filter(
+      (task) =>
+        task.parentTaskId === null &&
+        task.scheduledStart !== null &&
+        task.status !== "CANCELLED",
+    )
     .map((task) => ({
       id: task.id,
       title: task.title,

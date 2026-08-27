@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { advanceOccurrence, daysInMonth } from "@/lib/tasks/service";
+import { occurrencesBetween } from "@/lib/tasks/recurrence";
 
 describe("advanceOccurrence", () => {
   it("DAILY avanza un día", () => {
@@ -38,5 +39,35 @@ describe("daysInMonth", () => {
     expect(daysInMonth(2026, 1)).toBe(28);
     expect(daysInMonth(2028, 1)).toBe(29);
     expect(daysInMonth(2026, 11)).toBe(31);
+  });
+});
+
+describe("occurrencesBetween", () => {
+  const anchor = new Date("2026-08-25T10:00:00Z");
+  const from = new Date("2026-08-25T00:00:00Z");
+  const to = new Date("2026-08-31T23:59:59Z");
+
+  it("DAILY materializa cada día en la ventana sin incluir el ancla", () => {
+    const dates = occurrencesBetween(anchor, "DAILY", from, to);
+    expect(dates).toHaveLength(6);
+    expect(dates[0].toISOString()).toBe("2026-08-26T10:00:00.000Z");
+    expect(dates[dates.length - 1].toISOString()).toBe("2026-08-31T10:00:00.000Z");
+  });
+
+  it("WEEKLY devuelve solo las que caen en la ventana", () => {
+    const dates = occurrencesBetween(
+      anchor,
+      "WEEKLY",
+      from,
+      new Date("2026-09-01T23:59:59Z")
+    );
+    expect(dates.map((d) => d.toISOString())).toEqual([
+      "2026-09-01T10:00:00.000Z",
+    ]);
+  });
+
+  it("MONTHLY respeta el día del mes", () => {
+    const dates = occurrencesBetween(anchor, "MONTHLY", from, to);
+    expect(dates.map((d) => d.toISOString())).toEqual([]);
   });
 });

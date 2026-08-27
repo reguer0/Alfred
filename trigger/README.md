@@ -8,6 +8,9 @@ Jobs programados (guia.txt §6, §17, §19–23):
   necesita recalcular jobs.
 - `reports.ts` — Daily Briefing (§20) y Evening Review (§21) a la hora
   configurada por cada usuario en su zona horaria, una vez al día.
+- `recurring.ts` — cada 30 min materializa las instancias futuras (7 días)
+  de las tareas recurrentes para que aparezcan cada día aunque no se
+  complete la instancia actual.
 
 ## Puesta en marcha
 
