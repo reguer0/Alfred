@@ -1,5 +1,6 @@
 import { ACTIVE_TASK_STATUSES } from "@/lib/types";
 import type { Event, Task } from "@/lib/types";
+import { DISPLAY_TIMEZONE, dayRangeInTz } from "@/lib/utils/date";
 
 export interface CurrentTaskInfo {
   task: Task;
@@ -54,10 +55,27 @@ function toTimelineItem(item: Task | Event): TimelineItem {
   };
 }
 
-export function computeHoyState(tasks: Task[], events: Event[], now: Date): HoyState {
+export function computeHoyState(
+  tasks: Task[],
+  events: Event[],
+  now: Date,
+  timezone: string = DISPLAY_TIMEZONE
+): HoyState {
   const activeTasks = tasks.filter((task) =>
     (ACTIVE_TASK_STATUSES as readonly string[]).includes(task.status)
   );
+
+  const { from: dayFrom, to: dayTo } = dayRangeInTz(now, timezone);
+  const dayFromMs = new Date(dayFrom).getTime();
+  const dayToMs = new Date(dayTo).getTime();
+
+  // Solapa el día de hoy de forma real (un elemento que cruza medianoche
+  // aparece el día en que sigue en curso).
+  const overlapsToday = (startIso: string, endIso?: string): boolean => {
+    const start = new Date(startIso).getTime();
+    const end = endIso ? new Date(endIso).getTime() : start;
+    return start < dayToMs && end > dayFromMs;
+  };
 
   // Tarea actual: su hora de inicio ya llegó y (si tiene fin) aún no pasó.
   // No exigir fin evita que las tareas abiertas ("empieza ya") desaparezcan.
@@ -86,11 +104,22 @@ export function computeHoyState(tasks: Task[], events: Event[], now: Date): HoyS
     }
   }
 
+  // "Después" solo muestra lo que queda de hoy (coherente con su texto).
   const upcomingTasks = activeTasks
-    .filter((task) => task.scheduledStart && new Date(task.scheduledStart) > now)
+    .filter(
+      (task) =>
+        task.scheduledStart &&
+        new Date(task.scheduledStart) > now &&
+        new Date(task.scheduledStart) < new Date(dayTo)
+    )
     .map(toTimelineItem);
   const upcomingEvents = events
-    .filter((event) => event.status === "CONFIRMED" && new Date(event.startAt) > now)
+    .filter(
+      (event) =>
+        event.status === "CONFIRMED" &&
+        new Date(event.startAt) > now &&
+        new Date(event.startAt) < new Date(dayTo)
+    )
     .map(toTimelineItem);
 
   const upcoming = [...upcomingEvents, ...upcomingTasks]
@@ -102,10 +131,12 @@ export function computeHoyState(tasks: Task[], events: Event[], now: Date): HoyS
     .sort((a, b) => new Date(a.deadline!).getTime() - new Date(b.deadline!).getTime());
 
   const todayEvents = events
-    .filter((event) => event.status === "CONFIRMED")
+    .filter(
+      (event) => event.status === "CONFIRMED" && overlapsToday(event.startAt, event.endAt)
+    )
     .map(toTimelineItem);
   const scheduledToday = tasks
-    .filter((task) => task.scheduledStart)
+    .filter((task) => task.scheduledStart && overlapsToday(task.scheduledStart, task.scheduledEnd ?? undefined))
     .map(toTimelineItem);
 
   const timeline = [...todayEvents, ...scheduledToday].sort(

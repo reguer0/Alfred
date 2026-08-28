@@ -185,6 +185,18 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["replan_proposals"]["Insert"]>;
         Relationships: [];
       };
+      telegram_processed_updates: {
+        Row: {
+          update_id: number;
+          processed_at: string;
+        };
+        Insert: {
+          update_id: number;
+          processed_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["telegram_processed_updates"]["Insert"]>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

@@ -9,7 +9,7 @@ import {
 import {
   civilDateKeyIn,
   dayRangeInTz,
-  formatTime,
+  formatTimeIn,
 } from "@/lib/utils/date";
 import { describeDuration } from "@/lib/utils/duration";
 import type { Db } from "@/lib/supabase/types";
@@ -116,7 +116,7 @@ export async function buildDailyBriefing(
     listEvents(db, userId, { from: new Date(from), to: new Date(to) }),
   ]);
 
-  const hoy = computeHoyState(allTasks, events, now);
+  const hoy = computeHoyState(allTasks, events, now, timezone);
   const pendingCount = allTasks.filter(
     (task) => task.status === "PENDING" || task.status === "IN_PROGRESS"
   ).length;
@@ -142,7 +142,7 @@ export async function buildDailyBriefing(
     lines.push("");
     lines.push("📅 HOY");
     for (const item of todayTasks) {
-      lines.push(`${formatTime(item.startAt)} ${item.title}`);
+      lines.push(`${formatTimeIn(item.startAt, timezone)} ${item.title}`);
     }
   }
 
@@ -150,7 +150,7 @@ export async function buildDailyBriefing(
     lines.push("");
     lines.push("📅 REUNIONES");
     for (const event of events) {
-      lines.push(`${formatTime(event.startAt)} ${event.title}`);
+      lines.push(`${formatTimeIn(event.startAt, timezone)} ${event.title}`);
     }
   }
 

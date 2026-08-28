@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Alfred",
     short_name: "Alfred",
     description: "Su mayordomo digital de gestión del tiempo y productividad.",
-    start_url: "/hoy",
+    start_url: "/calendario",
     display: "standalone",
     background_color: "#0a0a0a",
     theme_color: "#0a0a0a",

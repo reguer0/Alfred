@@ -1,7 +1,6 @@
 import type { Db } from "@/lib/supabase/types";
 import { BadRequestError, NotFoundError } from "@/lib/http/errors";
 import { logActivity } from "@/lib/activity/service";
-import { cancelPendingNotifications } from "@/lib/notifications/service";
 import { rowToEvent } from "@/lib/events/mapper";
 import {
   eventIdSchema,
@@ -24,11 +23,13 @@ export async function listEvents(
     .order("start_at", { ascending: true })
     .neq("status", "CANCELLED");
 
+  // Solapamiento con la ventana [from, to): el evento cruza el límite si
+  // su fin cae después de `from` o su inicio antes de `to`.
   if (filters.from) {
-    query = query.gte("start_at", new Date(filters.from).toISOString());
+    query = query.gt("end_at", new Date(filters.from).toISOString());
   }
   if (filters.to) {
-    query = query.lte("start_at", new Date(filters.to).toISOString());
+    query = query.lt("start_at", new Date(filters.to).toISOString());
   }
 
   const { data, error } = await query;
@@ -108,6 +109,16 @@ export async function updateEvent(
   if (patch.remindAtStart !== undefined)
     updates.remind_at_start = patch.remindAtStart ?? true;
 
+  // Igual que en tareas: un PATCH que toca solo un lado de la franja puede
+  // romper end > start; se valida contra el valor resultante.
+  const effectiveStart =
+    updates.start_at !== undefined ? updates.start_at : current.startAt;
+  const effectiveEnd =
+    updates.end_at !== undefined ? updates.end_at : current.endAt;
+  if (new Date(effectiveEnd) <= new Date(effectiveStart)) {
+    throw new BadRequestError("El fin debe ser posterior al inicio");
+  }
+
   const { data, error } = await db
     .from("events")
     .update(updates)
@@ -147,7 +158,6 @@ export async function cancelEvent(db: Db, userId: string, id: string): Promise<E
     throw new Error(error?.message ?? "No se pudo cancelar el evento");
   }
 
-  await cancelPendingNotifications(db, { eventId: current.id });
   await logActivity(db, { userId, action: "EVENT_CANCELLED", eventId: current.id });
 
   return rowToEvent(data);

@@ -47,8 +47,12 @@ interface AnchorRow {
   estimated_minutes: number | null;
   scheduled_start: string;
   scheduled_end: string | null;
+  deadline: string | null;
   priority: RecurrenceSeed["priority"];
   recurrence: TaskRecurrence;
+  parent_task_id: string | null;
+  reminder_minutes: number | null;
+  remind_at_start: boolean;
 }
 
 /**
@@ -63,7 +67,7 @@ export async function materializeRecurrences(
   const { data, error } = await db
     .from("tasks")
     .select(
-      "id, user_id, title, description, estimated_minutes, scheduled_start, scheduled_end, priority, recurrence"
+      "id, user_id, title, description, estimated_minutes, scheduled_start, scheduled_end, deadline, priority, recurrence, parent_task_id, reminder_minutes, remind_at_start"
     )
     .is("series_id", null)
     .not("recurrence", "is", null)
@@ -86,8 +90,12 @@ export async function materializeRecurrences(
       estimatedMinutes: anchor.estimated_minutes,
       scheduledStart: anchor.scheduled_start,
       scheduledEnd: anchor.scheduled_end,
+      deadline: anchor.deadline,
       priority: anchor.priority,
       recurrence: anchor.recurrence,
+      parentTaskId: anchor.parent_task_id,
+      reminderMinutes: anchor.reminder_minutes,
+      remindAtStart: anchor.remind_at_start,
       seriesId: null,
     };
 

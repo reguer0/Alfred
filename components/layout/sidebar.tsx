@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, ChartColumn, ListTodo, LogOut, Settings, Sun } from "lucide-react";
+import { CalendarDays, ChartColumn, ListTodo, LogOut, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AppLogo } from "@/components/layout/app-logo";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,6 @@ import { Separator } from "@/components/ui/separator";
 import { signOutAction } from "@/lib/auth/actions";
 
 const NAV_ITEMS = [
-  { href: "/hoy", label: "Hoy", icon: Sun },
   { href: "/calendario", label: "Calendario", icon: CalendarDays },
   { href: "/tareas", label: "Tareas", icon: ListTodo },
   { href: "/estadisticas", label: "Estadísticas", icon: ChartColumn },

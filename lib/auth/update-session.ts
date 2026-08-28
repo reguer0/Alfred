@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 const LOGIN_PATH = "/login";
-const DEFAULT_PATH = "/hoy";
+const DEFAULT_PATH = "/calendario";
 
 function hasSupabaseEnv() {
   return Boolean(

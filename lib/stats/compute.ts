@@ -1,4 +1,4 @@
-import { civilDateKeyIn, startOfWeek, addDays } from "@/lib/utils/date";
+import { civilDateKeyIn, startOfWeekIn, addDays } from "@/lib/utils/date";
 import { ACTIVE_TASK_STATUSES } from "@/lib/types";
 import type { Task } from "@/lib/types";
 
@@ -53,7 +53,9 @@ function estimateDeviation(task: Task): number | null {
 }
 
 export function computeStats(tasks: Task[], now: Date, timezone: string): StatsSummary {
-  const weekStart = startOfWeek(now);
+  // La semana se calcula en la zona del usuario: usar un huso fijo mezclaría
+  // días y perdería tareas del gráfico para usuarios no-Madrid.
+  const weekStart = startOfWeekIn(now, timezone);
   const formatter = new Intl.DateTimeFormat("es-ES", {
     weekday: "short",
     timeZone: timezone,
@@ -84,10 +86,12 @@ export function computeStats(tasks: Task[], now: Date, timezone: string): StatsS
       }
 
       if (task.estimatedMinutes !== null) {
-        estimatedMinutes += task.estimatedMinutes;
-
         const deviation = estimateDeviation(task);
         if (deviation !== null) {
+          // Solo se acumulan mediciones comparables: una tarea completada
+          // con estimación pero sin scheduledStart no cuenta en "estimado"
+          // si tampoco cuenta en "real" (evita una desviación falsa).
+          estimatedMinutes += task.estimatedMinutes;
           realMeasurements += 1;
           realMinutesSum += Math.round(deviation * task.estimatedMinutes);
           if (Math.abs(deviation - 1) <= ACCURACY_TOLERANCE) {

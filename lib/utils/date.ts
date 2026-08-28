@@ -46,6 +46,14 @@ export function formatTime(iso: string): string {
   return timeFormatter.format(new Date(iso));
 }
 
+export function formatTimeIn(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat("es-ES", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: tz,
+  }).format(new Date(iso));
+}
+
 export function formatDateLong(date: Date): string {
   const formatted = dateFormatter.format(date);
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
@@ -102,8 +110,12 @@ export function addDays(date: Date, days: number): Date {
 }
 
 export function startOfWeek(date: Date): Date {
-  const dayStart = zonedStartOfDay(date);
-  const weekdayName = civilWeekdayFormatterIn(DISPLAY_TIMEZONE).format(dayStart);
+  return startOfWeekIn(date, DISPLAY_TIMEZONE);
+}
+
+export function startOfWeekIn(date: Date, tz: string): Date {
+  const dayStart = zonedStartOfDayIn(date, tz);
+  const weekdayName = civilWeekdayFormatterIn(tz).format(dayStart);
   const weekday = WEEKDAY_INDEX[weekdayName] ?? 0;
   return addDays(dayStart, -weekday);
 }

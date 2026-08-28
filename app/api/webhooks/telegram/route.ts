@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { Db } from "@/lib/supabase/types";
 import {
   handleTelegramCallback,
   handleTelegramMessage,
@@ -41,6 +42,33 @@ async function sendReply(
 }
 
 /**
+ * Marca un update_id como procesado. La PK hace la comprobación + inserción
+ * atómica: si ya está registrado (p. ej. por un reintento de Telegram o una
+ * pasada concurrente) devuelve false y se omite el procesamiento.
+ */
+async function claimUpdate(db: Db, updateId: number): Promise<boolean> {
+  const { data: existing } = await db
+    .from("telegram_processed_updates")
+    .select("update_id")
+    .eq("update_id", updateId)
+    .maybeSingle();
+
+  if (existing) {
+    return false;
+  }
+
+  const { error } = await db
+    .from("telegram_processed_updates")
+    .insert({ update_id: updateId });
+
+  if (error) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
  * Webhook de Telegram (guia.txt §7, §12, §28).
  * mensaje → parser IA → intención JSON → validación → servicios → respuesta.
  * callback_query → botones inline (p. ej. [Aceptar] de la replanificación §23).
@@ -48,7 +76,8 @@ async function sendReply(
  * el usuario se resuelve por chat_id vinculado.
  *
  * El procesamiento (parser IA incluido) se ejecuta tras responder 200 para no
- * superar el timeout de Telegram y evitar reintentos duplicados.
+ * superar el timeout de Telegram, y cada update_id se marca como procesado
+ * para que los reintentos de Telegram no dupliquen tareas/eventos (§13).
  */
 export async function POST(request: Request) {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
@@ -74,11 +103,14 @@ export async function POST(request: Request) {
     const callbackId = callback.id;
 
     after(async () => {
+      const db = createAdminClient();
+      if (!(await claimUpdate(db, update.update_id))) {
+        return;
+      }
       try {
         await answerCallbackQuery(callbackId).catch(() => {
           // Responder el callback es cosmético; si falla seguimos.
         });
-        const db = createAdminClient();
         const reply = await handleTelegramCallback(db, chatId, data);
         await sendReply(chatId, reply);
       } catch (cause) {
@@ -107,8 +139,11 @@ export async function POST(request: Request) {
   }
 
   after(async () => {
+    const db = createAdminClient();
+    if (!(await claimUpdate(db, update.update_id))) {
+      return;
+    }
     try {
-      const db = createAdminClient();
       const reply = await handleTelegramMessage(db, chatId, text);
       await sendReply(chatId, reply);
     } catch (cause) {

@@ -24,7 +24,7 @@ export default async function ConfiguracionPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto w-full max-w-4xl space-y-6">
       <div>
         <h1 className="font-heading page-header text-2xl font-semibold tracking-wide">Configuración</h1>
         <p className="text-sm text-muted-foreground">

@@ -4,6 +4,7 @@
 
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 
 function loadEnv(path) {
   try {
@@ -25,7 +26,12 @@ if (!process.env.TRIGGER_SECRET_KEY || !process.env.TRIGGER_PROJECT_REF) {
   process.exit(1);
 }
 
-const result = spawnSync("npx", ["--yes", "trigger.dev@latest", "dev"], {
-  stdio: "inherit",
-});
+const require = createRequire(import.meta.url);
+const sdkVersion = require("@trigger.dev/sdk/package.json").version;
+
+const result = spawnSync(
+  "npx",
+  ["--yes", `trigger.dev@${sdkVersion}`, "dev"],
+  { stdio: "inherit" },
+);
 process.exit(result.status ?? 1);

@@ -10,7 +10,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     <div className="flex h-full min-h-screen">
       <Sidebar userEmail={user?.email} />
       <main className="flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-4xl p-6">
+        <div className="w-full p-6">
           <RealtimeRefresher />
           {children}
         </div>

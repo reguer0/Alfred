@@ -98,7 +98,7 @@ export function buildReplanProposal(
           ended(task) <= nowMs &&
           nowMs - ended(task) < OVERRUN_LOOKBACK_MS
       )
-      .sort((a, b) => ended(b) - ended(a))
+      .sort((a, b) => ended(a) - ended(b))
       .at(-1) ??
     null;
 
@@ -106,12 +106,18 @@ export function buildReplanProposal(
   let cursor = nowMs;
 
   if (current) {
-    const plannedEnd = new Date(current.scheduledEnd!).getTime();
-    delayMinutes = Math.max(
-      0,
-      Math.round((nowMs - plannedEnd) / 60_000)
-    );
-    cursor = Math.max(nowMs, plannedEnd);
+    // Una tarea iniciada sin hora de fin no tiene retraso computable; se
+    // retoma desde ahora.
+    const plannedEnd = current.scheduledEnd
+      ? new Date(current.scheduledEnd).getTime()
+      : null;
+    if (plannedEnd !== null) {
+      delayMinutes = Math.max(
+        0,
+        Math.round((nowMs - plannedEnd) / 60_000)
+      );
+      cursor = Math.max(nowMs, plannedEnd);
+    }
   }
 
   cursor = roundUpToStep(cursor);

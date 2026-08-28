@@ -35,7 +35,7 @@ export async function signInAction(
     return { error: "Email o contraseña incorrectos" };
   }
 
-  redirect("/hoy");
+  redirect("/calendario");
 }
 
 export async function signUpAction(
@@ -67,7 +67,7 @@ export async function signUpAction(
     return { error: "No se pudo crear la cuenta" };
   }
 
-  redirect("/hoy");
+  redirect("/calendario");
 }
 
 export async function signOutAction(): Promise<void> {

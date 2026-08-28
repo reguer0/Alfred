@@ -1,7 +1,6 @@
 import type { Db } from "@/lib/supabase/types";
 import { BadRequestError, NotFoundError } from "@/lib/http/errors";
 import { logActivity } from "@/lib/activity/service";
-import { cancelPendingNotifications } from "@/lib/notifications/service";
 import { rowToTask } from "@/lib/tasks/mapper";
 import {
   taskIdSchema,
@@ -18,6 +17,8 @@ import {
 } from "@/lib/types";
 import { toIsoOrNull } from "@/lib/utils/date";
 import type { Database } from "@/lib/types/database";
+
+const UNIQUE_VIOLATION = "23505";
 
 function toDate(value: Date | string | null | undefined): string | null {
   return toIsoOrNull(value);
@@ -40,10 +41,16 @@ export async function listTasks(
       .lt("deadline", new Date().toISOString());
   }
   if (filters.from) {
-    query = query.gte("scheduled_start", new Date(filters.from).toISOString());
+    // Solapamiento con [from, to): cuentan también las tareas que empezaron
+    // antes de `from` pero siguen en curso dentro de la ventana. Sin fin se
+    // tratan como puntuales (entran solo si empiezan en la ventana).
+    const fromSec = new Date(filters.from).toISOString().slice(0, 19) + "Z";
+    query = query.or(
+      `scheduled_start.gte.${fromSec},scheduled_end.gte.${fromSec}`
+    );
   }
   if (filters.to) {
-    query = query.lte("scheduled_start", new Date(filters.to).toISOString());
+    query = query.lt("scheduled_start", new Date(filters.to).toISOString());
   }
 
   const { data, error } = await query;
@@ -151,6 +158,20 @@ export async function updateTask(
   if (patch.remindAtStart !== undefined)
     updates.remind_at_start = patch.remindAtStart ?? true;
 
+  // Un PATCH parcial puede romper el invariante end > start incluso si solo
+  // llega un campo (p. ej. bajar scheduledEnd por debajo del inicio actual).
+  const effectiveStart =
+    updates.scheduled_start !== undefined ? updates.scheduled_start : current.scheduledStart;
+  const effectiveEnd =
+    updates.scheduled_end !== undefined ? updates.scheduled_end : current.scheduledEnd;
+  if (
+    effectiveStart &&
+    effectiveEnd &&
+    new Date(effectiveEnd) <= new Date(effectiveStart)
+  ) {
+    throw new BadRequestError("El fin debe ser posterior al inicio");
+  }
+
   const { data, error } = await db
     .from("tasks")
     .update(updates)
@@ -197,7 +218,6 @@ export async function completeTask(
     throw new Error(error?.message ?? "No se pudo completar la tarea");
   }
 
-  await cancelPendingNotifications(db, { taskId: current.id });
   await logActivity(db, { userId, action: "TASK_COMPLETED", taskId: current.id });
 
   const completed = rowToTask(data);
@@ -245,8 +265,12 @@ export interface RecurrenceSeed {
   estimatedMinutes: number | null;
   scheduledStart: string;
   scheduledEnd: string | null;
+  deadline: string | null;
   priority: TaskPriority;
   recurrence: TaskRecurrence;
+  parentTaskId: string | null;
+  reminderMinutes: number | null;
+  remindAtStart: boolean;
   seriesId: string | null;
 }
 
@@ -276,15 +300,26 @@ export async function insertOccurrence(
         durationMs !== null
           ? new Date(nextStart.getTime() + durationMs).toISOString()
           : null,
+      deadline: seed.deadline,
       priority: seed.priority,
       recurrence: seed.recurrence,
+      parent_task_id: seed.parentTaskId,
+      reminder_minutes: seed.reminderMinutes,
+      remind_at_start: seed.remindAtStart,
       series_id: seriesAnchor,
     })
     .select("id")
     .single();
 
-  if (error || !data) {
+  if (error) {
+    // El índice único (series_id, scheduled_start) impide duplicados por
+    // carrera entre el escaneo y el completado; aquí no es un error real.
+    if (error.code === UNIQUE_VIOLATION) return;
     throw new Error(error?.message ?? "No se pudo generar la siguiente repetición");
+  }
+
+  if (!data) {
+    throw new Error("No se pudo generar la siguiente repetición");
   }
 
   await logActivity(db, {
@@ -360,7 +395,6 @@ export async function cancelTask(
     throw new Error(error?.message ?? "No se pudo cancelar la tarea");
   }
 
-  await cancelPendingNotifications(db, { taskId: current.id });
   await logActivity(db, { userId, action: "TASK_CANCELLED", taskId: current.id });
 
   return rowToTask(data);
@@ -455,7 +489,6 @@ async function reschedule(
     throw new Error(error?.message ?? "No se pudo reprogramar la tarea");
   }
 
-  await cancelPendingNotifications(db, { taskId: current.id });
   await logActivity(db, {
     userId,
     action: action === "move" ? "TASK_MOVED" : "TASK_POSTPONED",
@@ -527,7 +560,6 @@ export async function deleteTask(db: Db, userId: string, id: string): Promise<vo
     throw new Error(error.message);
   }
 
-  await cancelPendingNotifications(db, { taskId: current.id });
   await logActivity(db, {
     userId,
     action: "TASK_DELETED",

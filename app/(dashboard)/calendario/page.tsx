@@ -72,6 +72,8 @@ export default async function CalendarioPage({
       id: task.id,
       title: task.title,
       scheduledStart: task.scheduledStart!,
+      scheduledEnd: task.scheduledEnd,
+      estimatedMinutes: task.estimatedMinutes,
       status: task.status,
     }));
 
@@ -81,6 +83,7 @@ export default async function CalendarioPage({
       id: event.id,
       title: event.title,
       startAt: event.startAt,
+      endAt: event.endAt,
     }));
 
   const previousWeek = `/calendario?week=${civilDateKey(addDays(weekStart, -7))}`;
