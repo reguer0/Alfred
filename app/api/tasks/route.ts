@@ -1,5 +1,6 @@
 import { createTaskSchema, taskListQuerySchema } from "@/lib/tasks/schema";
 import { createTask, listTasks } from "@/lib/tasks/service";
+import { notifyTaskCreated } from "@/lib/notifications/task-created";
 import {
   jsonOk,
   parseJsonBody,
@@ -21,7 +22,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   return withAuth(async (db, userId) => {
-    const parsed = createTaskSchema.safeParse(await parseJsonBody(request));
+    const rawBody = (await parseJsonBody(request)) as Record<string, unknown>;
+    const parsed = createTaskSchema.safeParse(rawBody);
 
     if (!parsed.success) {
       throw new BadRequestError(
@@ -29,6 +31,13 @@ export async function POST(request: Request) {
       );
     }
 
-    return jsonOk(await createTask(db, userId, parsed.data), 201);
+    const task = await createTask(db, userId, parsed.data);
+
+    // Creada desde el calendario (clic en una hora vacía): avisa por Telegram.
+    if (rawBody.source === "calendar") {
+      await notifyTaskCreated(db, userId, task);
+    }
+
+    return jsonOk(task, 201);
   });
 }

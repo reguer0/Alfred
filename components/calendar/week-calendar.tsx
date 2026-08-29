@@ -195,7 +195,7 @@ export function WeekCalendar({ days, tasks, events }: WeekCalendarProps) {
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">
+      <p className="page-header text-xs text-foreground">
         Haz clic en una hora vacía para crear una tarea o reunión. Arrastra una
         tarea a otra hora o día para replanificarla (conserva la duración). Las
         reuniones fijas no se pueden arrastrar.
@@ -208,7 +208,7 @@ export function WeekCalendar({ days, tasks, events }: WeekCalendarProps) {
       )}
 
       <div
-        className="overflow-auto rounded-lg border"
+        className="overflow-auto rounded-lg border bg-background"
         style={{ maxHeight: "calc(100vh - 8rem)" }}
       >
         <div className="min-w-[1120px]">
@@ -222,7 +222,7 @@ export function WeekCalendar({ days, tasks, events }: WeekCalendarProps) {
                 }`}
               >
                 <span className="text-sm font-medium">{day.label}</span>
-                <span className="text-sm text-muted-foreground">
+                <span className="text-sm text-foreground/90">
                   {day.dayNumber}
                 </span>
                 {day.isToday && (

@@ -130,7 +130,12 @@ export function toDatetimeLocalValue(iso?: string | null): string {
 
 export function datetimeLocalToIso(value: string): string | null {
   if (!value) return null;
-  return new Date(value).toISOString();
+  // El valor de <input type="datetime-local"> es hora civil naive. Se debe
+  // interpretar en la zona de visualización de la app (la misma que usa
+  // toDatetimeLocalValue), no en la zona horaria del runtime: usar
+  // `new Date(value)` lo haría depender del navegador y descuadraría las
+  // horas (y pueda el día) en los avisos de Telegram.
+  return localNaiveToUtcIso(value, DISPLAY_TIMEZONE);
 }
 
 export function civilDateKeyIn(date: Date, tz: string): string {

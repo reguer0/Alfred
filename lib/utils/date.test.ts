@@ -3,6 +3,7 @@ import {
   addDays,
   civilDateKey,
   dayRangeInTz,
+  datetimeLocalToIso,
   keepTimeOnDay,
   localNaiveToUtcIso,
   startOfWeek,
@@ -44,6 +45,28 @@ describe("localNaiveToUtcIso", () => {
 
   it("rechaza formatos no válidos", () => {
     expect(() => localNaiveToUtcIso("mañana a las 5", "Europe/Madrid")).toThrow();
+  });
+});
+
+describe("datetimeLocalToIso", () => {
+  // La app muestra las horas en Europe/Madrid: el valor naive del input se
+  // debe interpretar siempre en esa zona, NO en la del runtime. Antes usaba
+  // `new Date(value)`, que dependía del navegador y descuadraba horas y día.
+  it("interpreta la hora en la zona de visualización en invierno (UTC+1)", () => {
+    expect(datetimeLocalToIso("2026-01-15T18:00")).toBe("2026-01-15T17:00:00.000Z");
+  });
+
+  it("interpreta la hora en la zona de visualización en verano (UTC+2)", () => {
+    expect(datetimeLocalToIso("2026-08-28T18:00")).toBe("2026-08-28T16:00:00.000Z");
+  });
+
+  it("no se corre el día aunque el runtime esté muy lejos de UTC", () => {
+    // 18:00 meta noche en Madrid nunca debe aterrizar en el día siguiente.
+    expect(datetimeLocalToIso("2026-08-28T18:00")!.slice(0, 10)).toBe("2026-08-28");
+  });
+
+  it("devuelve null si la fecha está vacía", () => {
+    expect(datetimeLocalToIso("")).toBeNull();
   });
 });
 

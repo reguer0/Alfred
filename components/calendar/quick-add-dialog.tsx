@@ -94,6 +94,7 @@ export function QuickAddDialog({
             reminderMinutes: null,
             remindAtStart: true,
             parentTaskId: null,
+            source: "calendar",
           }),
         });
       } else {

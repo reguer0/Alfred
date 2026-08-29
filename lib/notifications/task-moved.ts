@@ -1,25 +1,9 @@
 import { sendMessage } from "@/lib/telegram/api";
 import { getSettings } from "@/lib/settings/service";
 import { formatTimeIn } from "@/lib/utils/date";
+import { describeDay, escapeHtml } from "@/lib/notifications/format";
 import type { Db } from "@/lib/supabase/types";
 import type { Task } from "@/lib/types";
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
-function describeDay(iso: string, timezone: string): string {
-  const formatted = new Intl.DateTimeFormat("es-ES", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    timeZone: timezone,
-  }).format(new Date(iso));
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-}
 
 /**
  * Avisa por Telegram cuando una tarea se mueve en el calendario (arrastrar

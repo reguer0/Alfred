@@ -53,11 +53,12 @@ export default async function CalendarioPage({
 
   const days: CalendarDayInfo[] = Array.from({ length: 7 }, (_, index) => {
     const day = addDays(weekStart, index);
+    const key = civilDateKey(day);
     return {
-      key: civilDateKey(day),
+      key,
       label: formatDateLong(day).split(",")[0],
-      dayNumber: day.getUTCDate(),
-      isToday: civilDateKey(day) === civilDateKey(new Date()),
+      dayNumber: Number(key.split("-")[2]),
+      isToday: key === civilDateKey(new Date()),
     };
   });
 
@@ -92,21 +93,23 @@ export default async function CalendarioPage({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-heading page-header text-2xl font-semibold tracking-wide">Calendario</h1>
-          <p className="text-sm text-muted-foreground">
+        <div className="rounded-lg border bg-card/70 px-3 py-2.5 backdrop-blur-md">
+          <h1 className="font-heading page-header text-2xl font-semibold tracking-wide">
+            Calendario
+          </h1>
+          <p className="page-header text-sm text-foreground">
             Semana del {formatDateLong(weekStart)} al{" "}
             {formatDateLong(addDays(weekStart, 6))}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="secondary" size="sm">
             <Link href={previousWeek}>← Anterior</Link>
           </Button>
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="default" size="sm">
             <Link href="/calendario">Hoy</Link>
           </Button>
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="secondary" size="sm">
             <Link href={nextWeek}>Siguiente →</Link>
           </Button>
         </div>
